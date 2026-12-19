@@ -1,0 +1,11 @@
+# Godot
+.godot/
+/android/
+*.tmp
+export/
+builds/
+# Never commit signing keys
+*.keystore
+*.jks
+export_credentials.cfg
+.DS_Store
