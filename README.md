@@ -68,6 +68,14 @@ Renderer: Forward+ on PC (better lighting and shadows); Android still uses Mobil
 If an old M0 test switched your renderer, delete `renderer_override.cfg` from the user
 data folder (Godot: Project > Open User Data Folder).
 
+## Browser demo
+
+Project > Export > Web > Export Project (needs the free web export templates). The Web
+preset is single-threaded, so it runs from any plain local web server; it uses the
+Compatibility renderer (WebGL 2), so lighting is simpler than the PC build.
+Serve the folder and open it, e.g. `cd builds/web && python3 -m http.server 8765`,
+then http://localhost:8765. Opening index.html directly from Finder does not work.
+
 ## Export
 
 - **Windows:** Project > Export > Windows > Export Project. Needs the free export
