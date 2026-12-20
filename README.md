@@ -1,62 +1,72 @@
-# TurnFighter: M0 tech test
+# TurnFighter: M1 realistic flight (PC first)
 
-Godot 4.8 (GDScript). Goal of M0: prove that a low-poly world plus a detailed
-aircraft runs well on Windows and on an Android tablet before any content work.
+Godot 4.8 (GDScript). Windows PC is the first target. Realistic flying for ages 10+,
+free planes, personal use. Multiplayer and more worlds come later; the code is split
+so they can be added without rewriting the flight model.
 
-Everything is built in code from primitive meshes, so there are no art assets yet.
-Blender models (.glb) replace the placeholders later.
+Everything is still built in code (no art files). Blender models (.glb) replace the
+placeholder aircraft later; `aircraft_model.gd` lists the parts and paint channels a
+model needs.
 
-## What's in it
+## What's in M1
 
-- Low-poly island world: flat-shaded terrain (~18k tris), water, 1,500 trees and
-  clouds drawn with MultiMesh (1 draw call each), 12 rings to fly through.
-- Placeholder aircraft from separate parts with 3 paint channels (primary,
-  secondary, trim), the same idea the hangar will use.
-- Arcade flight, tuned for kids: always moves forward, banking turns, self-levels
-  when you let go, bounces off the ground instead of crashing, soft map edge.
-- Performance HUD: FPS, frame time, draw calls, triangles, objects, VRAM,
-  resolution and render scale, renderer, GPU name.
-- Test buttons: aircraft detail (Low ~1k / Flight ~10k / Hangar ~54k tris),
-  +5 AI planes, render scale (100/85/70/50%), paint, reset, 30 s benchmark,
-  switch renderer (Mobile <-> Compatibility, restarts the game).
+- **Flight model** (`aircraft.gd`): lift with a real stall (wing drop, spins possible),
+  parasite + induced drag, ground effect, gear and flap drag, propeller thrust from
+  engine power (weaker at altitude), fuel burn, landing-gear springs with tyre grip,
+  brakes and nose-wheel steering, crashes (ground, water, belly landing, hard landing).
+  Optional auto-rudder assist (menu).
+- **Aircraft "Kestrel T-1"** (~22k triangles at Normal detail, ~90k at High): shaped
+  fuselage, airfoil wings, moving ailerons, flaps (4 notches), elevators and rudder,
+  sliding bubble canopy, pilot with helmet, visor and harness, retracting tricycle gear
+  with working suspension and spinning wheels, 3-blade propeller with blur disc,
+  exhaust stacks, belly scoop, antenna, pitot tube, nav/strobe/beacon lights.
+- **Airfield**: 1.3 km runway 36/18 with markings and approach lights, taxiway, apron,
+  hangars, tower, windsock. 8 x 8 km island terrain, 12-ring course.
+- **Camera**: chase, cockpit and orbit views (C). Hold the right mouse button and move
+  the mouse to look around; wheel zooms.
+- **Instruments**: analog airspeed (with flap/green/yellow arcs and red line), attitude
+  indicator, 3-hand altimeter, heading indicator, vertical speed, turn coordinator with
+  slip ball, RPM, fuel, gear lights, flaps, trim and G. Plus a green HUD (tapes,
+  heading, pitch ladder and flight-path marker in cockpit view) and warnings
+  (stall, pull up, gear, overspeed, flap speed, low fuel).
+- Landing rating on touchdown, auto-refuel when stopped with the throttle closed.
 
 ## Controls
 
-| Action | Keyboard | Gamepad | Tablet |
-|---|---|---|---|
-| Pitch | W/S or Up/Down | Left stick | Left joystick |
-| Roll (turn) | A/D or Left/Right | Left stick | Left joystick |
-| Rudder | Q/E | Right stick | - |
-| Faster / slower | Shift or Space / Ctrl or C | RT / LT | FASTER / SLOWER |
-| Reset | R | Back | Reset button |
-| Hide HUD | F1 or H | Start | - |
+| Action | Keyboard / mouse | Gamepad |
+|---|---|---|
+| Pitch | W / S or Up / Down | Left stick |
+| Roll | A / D or Left / Right | Left stick |
+| Rudder / nose-wheel steering | Q / E | Right stick |
+| Throttle | Shift / Ctrl (or + / -) | RT / LT |
+| Brakes (hold) | B | B |
+| Gear | G | Y |
+| Flaps down / up | F / V | D-pad down / up |
+| Elevator trim | [ / ] | D-pad left / right |
+| Canopy | O | - |
+| Look around | Hold right mouse + move | - |
+| Zoom / reset view | Wheel / middle click | - |
+| Camera view | C | Right stick click |
+| Restart on runway / in the air | R / T | Back / - |
+| Menu / pause | Esc / P | Start |
+| HUD / instruments / units / performance | H / I / U / F3 | - |
+
+**First flight:** you start on runway 36 with the brakes on. Tap B to release them, hold
+Shift for full throttle, keep straight with Q/E, pull back gently (S) at about 85 kt,
+then G (gear up) and V (flaps up) once climbing. To land: about 110 kt, gear down,
+full flaps (F three times), fly the approach at 85-90 kt and raise the nose just before
+the wheels touch.
 
 ## Run it
 
 1. Install Godot 4.8 (free): https://godotengine.org/download (standard build, not .NET).
 2. Open Godot, Import, pick `project.godot` in this folder, then press Play (F5).
 
-## M0 test plan (fill in the table)
+Command-line options (Windows build): `TurnFighter.exe -- --air --detail=2 --traffic=10 --scale=0.85`
 
-Run each line on the real device. Press "Benchmark 30 s" and wait; the plane flies a
-fixed route so runs are comparable. Results are added to `benchmark_log.txt` in the
-app's user folder (Godot: Project > Open User Data Folder).
-
-| Device | Renderer | Detail | AI planes | Scale | Avg FPS | 1% low |
-|---|---|---|---|---|---|---|
-| Tablet | Mobile | Flight | 0 | 100% | | |
-| Tablet | Mobile | Flight | 10 | 100% | | |
-| Tablet | Mobile | Hangar | 0 | 100% | | |
-| Tablet | Compatibility | Flight | 10 | 100% | | |
-| Tablet | best of above | Flight | 10 | 70% | | |
-| Windows PC | Mobile | Hangar | 20 | 100% | | |
-
-Pass rule from the plan: tablet 1% low >= 30 FPS with Flight detail and 10 AI
-planes; Windows >= 60 FPS. If the tablet fails, try 70% scale before cutting detail.
-
-Command-line shortcut (Windows build):
-`TurnFighter.exe -- --detail=1 --ai=10 --scale=1.0 --autobench` runs the benchmark
-and quits.
+Renderer: Forward+ on PC (better lighting and shadows); Android still uses Mobile.
+If an old M0 test switched your renderer, delete `renderer_override.cfg` from the user
+data folder (Godot: Project > Open User Data Folder).
 
 ## Export
 
@@ -73,15 +83,27 @@ Never commit `.keystore` files; `.gitignore` blocks them.
 ## Layout
 
 ```
-project.godot          settings (Mobile renderer, Compatibility fallback, landscape)
-export_presets.cfg     Windows x86_64 + Android arm64
-scenes/main.tscn       entry scene (just runs scripts/main.gd)
-scripts/settings.gd    autoload: input map, renderer switch, test options, log
-scripts/main.gd        builds the game, camera, stress-test options, autopilot
-scripts/world.gd       terrain, water, trees, clouds, rings
-scripts/aircraft_model.gd   placeholder plane + paint API + triangle count
-scripts/plane_controller.gd arcade flight model (all feel values exported)
-scripts/ai_plane.gd    circling stand-in enemies for load testing
-scripts/hud.gd         performance HUD, buttons, benchmark, touch controls
-scripts/touch_stick.gd / touch_button.gd   multi-touch controls
+project.godot              settings (Forward+ on PC, Mobile on Android, 120 Hz physics with interpolation)
+scenes/main.tscn           entry scene (runs scripts/main.gd)
+scripts/settings.gd        autoload: input map, units, assists, detail presets
+scripts/main.gd            builds everything, spawning, crashes, refuelling, traffic
+scripts/aircraft_data.gd   aircraft specs (add new free planes here)
+scripts/aircraft.gd        flight model + systems; get_state()/apply_state() for multiplayer
+scripts/player_input.gd    keyboard/gamepad/touch -> aircraft controls
+scripts/aircraft_model.gd  detailed placeholder aircraft + animation
+scripts/mesh_builder.gd    loft/tube/airfoil mesh helpers
+scripts/camera_rig.gd      chase / cockpit / orbit camera with right-mouse look
+scripts/gauge_panel.gd     analog instrument panel
+scripts/flight_hud.gd      head-up display and warnings
+scripts/hud.gd             UI: menu, help, messages, crash screen, performance overlay
+scripts/world.gd           terrain, water, trees, clouds, airfield, rings
+scripts/ai_plane.gd        simple circling traffic
 ```
+
+## Next steps (proposed order)
+
+1. Fly-test M1 on the PC and tune the feel (numbers are in `aircraft_data.gd`).
+2. Hangar: choose plane and paint, more free planes (data + Blender models).
+3. Blender models via MCP to replace the code-built aircraft.
+4. Multiplayer (LAN / direct connect first, using `get_state()` / `apply_state()`).
+5. Worlds: more airfields and scenery.

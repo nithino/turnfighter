@@ -6,10 +6,10 @@ config_version=5
 [application]
 
 config/name="TurnFighter"
-config/description="M0 tech test: low-poly world, placeholder aircraft, performance meter."
-config/version="0.0.1"
+config/description="M1: realistic flight, detailed aircraft, instruments."
+config/version="0.1.0"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.8", "Mobile")
+config/features=PackedStringArray("4.8", "Forward Plus")
 ; Lets the in-game "Renderer" button switch between Mobile and Compatibility.
 ; The game writes this file, then restarts.
 config/project_settings_override="user://renderer_override.cfg"
@@ -32,11 +32,17 @@ window/vsync/vsync_mode=1
 pointing/emulate_touch_from_mouse=false
 pointing/emulate_mouse_from_touch=true
 
+[physics]
+
+common/physics_ticks_per_second=120
+common/physics_interpolation=true
+
 [rendering]
 
-renderer/rendering_method="mobile"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 rendering_device/fallback_to_opengl3=true
 textures/vram_compression/import_etc2_astc=true
-anti_aliasing/quality/msaa_3d=1
+anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/screen_space_aa=1
 environment/defaults/default_clear_color=Color(0.55, 0.75, 0.95, 1)

@@ -9,7 +9,7 @@ var speed := 50.0
 var angle := 0.0
 
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	angle += speed / radius * delta
 	var p := centre + Vector3(cos(angle) * radius, height + sin(angle * 2.0) * 15.0, sin(angle) * radius)
 	var tangent := Vector3(-sin(angle), 0, cos(angle))
