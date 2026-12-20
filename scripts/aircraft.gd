@@ -1,0 +1,431 @@
+extends Node3D
+## Realistic-style flight model for one aircraft.
+##
+## - Forces: lift (with stall), drag (parasite + induced + gear + flaps), thrust
+##   from engine power and a propeller, gravity, landing-gear springs with tyre
+##   friction, brakes and nose-wheel steering.
+## - Rotation: control power and natural stability scale with dynamic pressure,
+##   so the plane is sluggish when slow and can stall and drop a wing.
+## - Fuel burns with power and the plane gets lighter.
+##
+## Controls are plain variables (in_pitch, in_roll, ...). A local PlayerInput
+## node writes them now; for multiplayer a network node can write them instead,
+## and get_state()/apply_state() carry the rest.
+
+signal crashed(reason: String)
+signal touched_down(sink_rate: float)
+
+const G := 9.81
+const AircraftData := preload("res://scripts/aircraft_data.gd")
+
+var plane_id := "kestrel"
+var spec: Dictionary
+var world  ## world.gd (height_at)
+
+# ---- controls (-1..1 unless noted). Positive: nose up, roll right, nose right.
+var in_pitch := 0.0
+var in_roll := 0.0
+var in_yaw := 0.0
+var throttle := 0.0          ## 0..1 lever
+var brakes := 0.0            ## 0..1
+var trim := 0.0              ## -1..1 elevator trim
+var flap_notch := 0
+var gear_cmd_down := true
+var canopy_cmd_open := false
+var auto_rudder := true      ## assist: rudder cancels sideslip
+
+# ---- systems
+var flaps := 0.0             ## 0..1 actual position
+var gear := 1.0              ## 0 = up, 1 = down
+var canopy := 0.0            ## 0 = closed, 1 = open
+var power := 0.0             ## 0..1 engine output (lags the lever)
+var rpm := 0.0
+var fuel := 0.0
+var engine_running := true
+
+# ---- physics state
+var velocity := Vector3.ZERO     ## world space, m/s
+var omega := Vector3.ZERO        ## body space angular velocity (rad/s)
+var crashed_flag := false
+var on_ground := false
+var wheel_compression: Array[float] = [0.0, 0.0, 0.0]
+var wheel_spin: Array[float] = [0.0, 0.0, 0.0]
+
+# ---- readouts for gauges / HUD (updated every physics step)
+var airspeed := 0.0          ## true airspeed m/s
+var ias := 0.0               ## indicated airspeed m/s
+var altitude := 0.0          ## metres above sea level
+var agl := 0.0               ## metres above ground
+var vspeed := 0.0            ## m/s
+var aoa := 0.0               ## radians
+var slip := 0.0              ## radians
+var g_load := 1.0
+var stall_warning := false
+var stalled := false
+var heading := 0.0           ## degrees 0..360
+var pitch_deg := 0.0
+var bank_deg := 0.0
+var turn_rate := 0.0         ## deg/s
+
+var _elev_eff := 0.0
+var _rud_eff := 0.0
+var _ail_eff := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	spec = AircraftData.get_plane(plane_id)
+	fuel = spec.fuel_max
+
+
+func mass() -> float:
+	return spec.mass_empty + fuel
+
+
+# ---------------------------------------------------------------- spawn
+
+## Parked on the runway, engine idling, brakes on.
+func spawn_on_ground(pos: Vector3, heading_deg: float) -> void:
+	_reset_common()
+	var wheel: Dictionary = spec.wheels[1]
+	var ground_clear: float = -(wheel.pos.y - wheel.radius)
+	global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-heading_deg)), pos + Vector3.UP * (ground_clear - 0.05))
+	velocity = Vector3.ZERO
+	gear = 1.0
+	gear_cmd_down = true
+	flap_notch = 1
+	flaps = spec.flap_notches[1]
+	throttle = 0.0
+	brakes = 1.0
+	on_ground = true
+
+
+## In the air, level, gear up, at a cruising speed.
+func spawn_in_air(pos: Vector3, heading_deg: float, speed: float) -> void:
+	_reset_common()
+	global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-heading_deg)), pos)
+	velocity = -global_basis.z * speed
+	gear = 0.0
+	gear_cmd_down = false
+	flap_notch = 0
+	flaps = 0.0
+	throttle = 0.7
+	power = 0.7
+
+
+func _reset_common() -> void:
+	crashed_flag = false
+	omega = Vector3.ZERO
+	fuel = spec.fuel_max
+	engine_running = true
+	canopy = 0.0
+	canopy_cmd_open = false
+	trim = 0.0
+	in_pitch = 0.0
+	in_roll = 0.0
+	in_yaw = 0.0
+	power = 0.0
+	rpm = spec.rpm_idle
+
+
+# ---------------------------------------------------------------- systems
+
+func set_flap_notch(n: int) -> void:
+	flap_notch = clampi(n, 0, spec.flap_notches.size() - 1)
+
+
+func toggle_gear() -> bool:
+	if gear_cmd_down and on_ground:
+		return false  # weight on wheels: the gear lever is locked
+	gear_cmd_down = not gear_cmd_down
+	return true
+
+
+func _update_systems(dt: float) -> void:
+	var flap_target: float = spec.flap_notches[flap_notch]
+	flaps = move_toward(flaps, flap_target, dt / 4.0)
+	gear = move_toward(gear, 1.0 if gear_cmd_down else 0.0, dt / spec.gear_time)
+	canopy = move_toward(canopy, 1.0 if canopy_cmd_open else 0.0, dt / 2.5)
+
+	if fuel <= 0.0:
+		fuel = 0.0
+		engine_running = false
+	var target: float = (spec.idle_power + (1.0 - spec.idle_power) * throttle) if engine_running else 0.0
+	power = move_toward(power, target, dt * 0.8)
+	var rpm_target: float = lerpf(spec.rpm_idle, spec.rpm_max, clampf((power - spec.idle_power) / (1.0 - spec.idle_power), 0.0, 1.0)) if engine_running else 0.0
+	# Windmilling: airflow keeps the propeller turning slowly with the engine off.
+	if not engine_running:
+		rpm_target = airspeed * 8.0
+	rpm = move_toward(rpm, rpm_target, dt * 1500.0)
+	fuel -= spec.fuel_burn_full * power * dt
+
+
+# ---------------------------------------------------------------- physics
+
+func _physics_process(delta: float) -> void:
+	if crashed_flag:
+		return
+	_update_systems(delta)
+	# Two sub-steps keep the stiff landing-gear springs stable.
+	var steps := 2
+	var dt := delta / steps
+	for i in steps:
+		_step(dt)
+		if crashed_flag:
+			return
+	_update_readouts(delta)
+
+
+func _air_density(h: float) -> float:
+	return 1.225 * exp(-maxf(h, 0.0) / 8500.0)
+
+
+func _step(dt: float) -> void:
+	var b := global_basis
+	var m := mass()
+	var inertia: Vector3 = spec.inertia
+	var v := velocity.length()
+	var vb := b.transposed() * velocity  # body-space velocity
+	var rho := _air_density(global_position.y)
+	var q := 0.5 * rho * v * v
+	var q_ref: float = 0.5 * 1.225 * spec.ref_speed * spec.ref_speed
+	var qn := q / q_ref
+	var vn: float = v / spec.ref_speed
+
+	# Angle of attack and sideslip.
+	var alpha := 0.0
+	var beta := 0.0
+	if v > 1.0:
+		alpha = atan2(-vb.y, -vb.z)
+		beta = atan2(vb.x, -vb.z)
+		if vb.z > 0.0:  # flying backwards (tail slide): keep numbers sane
+			alpha = clampf(alpha, -PI / 2, PI / 2)
+	aoa = alpha
+	slip = beta
+
+	# --- lift coefficient with stall
+	var stall := deg_to_rad(spec.stall_deg - 3.0 * flaps)
+	var stall_neg := deg_to_rad(spec.stall_neg_deg)
+	var a_lin := clampf(alpha, stall_neg, stall)
+	var cl_lin: float = spec.cl0 + spec.cl_alpha * a_lin + spec.cl_flaps * flaps
+	var over := 0.0
+	if alpha > stall:
+		over = alpha - stall
+	elif alpha < stall_neg:
+		over = stall_neg - alpha
+	var stall_blend := smoothstep(0.0, deg_to_rad(5.0), over)
+	var cl_post: float = 1.15 * sin(2.0 * alpha) + spec.cl_flaps * flaps * 0.5
+	var cl := lerpf(cl_lin, cl_post, stall_blend)
+	stalled = stall_blend > 0.5
+	stall_warning = alpha > stall - deg_to_rad(3.0) and v > 5.0 and not on_ground
+
+	# --- drag coefficient
+	var ar: float = spec.wing_span * spec.wing_span / spec.wing_area
+	var k: float = 1.0 / (PI * ar * spec.oswald)
+	# Ground effect: less induced drag within one wingspan of the ground.
+	var ge := clampf(agl / spec.wing_span, 0.0, 1.0)
+	k *= lerpf(0.55, 1.0, ge)
+	var cd: float = spec.cd0 + spec.cd_gear * gear + spec.cd_flaps * flaps + k * cl * cl + 1.1 * pow(sin(alpha), 2)
+	cd += canopy * 0.01
+
+	var force := Vector3.DOWN * m * G
+	if v > 0.5:
+		var vdir := velocity / v
+		var right := b.x
+		var lift_dir := right.cross(vdir).normalized()
+		var side_dir := b.x
+		force += lift_dir * (q * spec.wing_area * cl)
+		force += -vdir * (q * spec.wing_area * cd)
+		force += side_dir * (q * spec.wing_area * -spec.side_force * beta * 0.5)
+
+	# --- thrust (power-limited propeller, weaker in thin air)
+	var dens_ratio := rho / 1.225
+	var thrust := 0.0
+	if engine_running:
+		var p_avail: float = spec.power * power * dens_ratio
+		thrust = minf(spec.static_thrust * power, spec.prop_efficiency * p_avail / maxf(v, 1.0))
+	force += -b.z * thrust
+
+	# --- control effectiveness and rotation (accelerations in rad/s^2)
+	var p_rate := -omega.z  # roll right +
+	var q_rate := omega.x   # pitch up +
+	var r_rate := -omega.y  # yaw right +
+	_ail_eff = clampf(in_roll, -1.0, 1.0)
+	_elev_eff = clampf(in_pitch + trim * 0.35, -1.0, 1.0)
+	_rud_eff = clampf(in_yaw, -1.0, 1.0)
+	if auto_rudder and not on_ground:
+		_rud_eff = clampf(_rud_eff + beta * 6.0 + _ail_eff * 0.15, -1.0, 1.0)
+
+	var p_dot: float = spec.roll_power * _ail_eff * qn - spec.roll_damping * vn * p_rate - spec.dihedral_effect * beta * qn
+	var q_dot: float = spec.pitch_power * _elev_eff * qn - spec.pitch_stability * alpha * qn - spec.pitch_damping * vn * q_rate - 0.35 * flaps * qn
+	var r_dot: float = spec.yaw_power * _rud_eff * qn + spec.yaw_stability * beta * qn - spec.yaw_damping * vn * r_rate
+	# Propeller torque / P-factor: pulls left at high power and low speed.
+	r_dot -= spec.torque_yaw * power * clampf(1.0 - v / 60.0, 0.0, 1.0) * (1.0 if engine_running else 0.0)
+	# Stall: ailerons lose bite, a wing drops toward the yaw, can enter a spin.
+	if stall_blend > 0.0:
+		p_dot *= 1.0 - 0.6 * stall_blend
+		p_dot += stall_blend * (r_rate * 3.0 + beta * 6.0 + _rng.randf_range(-0.6, 0.6)) * clampf(qn * 4.0, 0.2, 1.5)
+
+	var ang_acc := Vector3(q_dot, -r_dot, -p_dot)
+
+	# --- landing gear
+	var torque := Vector3.ZERO  # world space
+	on_ground = false
+	if gear > 0.98 and world:
+		var wheels: Array = spec.wheels
+		for i in wheels.size():
+			var w: Dictionary = wheels[i]
+			var wf := _wheel_force(w, i, b, dt)
+			if wf.size() > 0:
+				force += wf[0]
+				torque += (wf[1] - global_position).cross(wf[0])
+	else:
+		for i in 3:
+			wheel_compression[i] = 0.0
+
+	# --- integrate
+	velocity += force / m * dt
+	var torque_b := b.transposed() * torque
+	ang_acc += Vector3(torque_b.x / inertia.x, torque_b.y / inertia.y, torque_b.z / inertia.z)
+	omega += ang_acc * dt
+	omega = omega.limit_length(6.0)
+	global_position += velocity * dt
+	var ang := omega.length() * dt
+	if ang > 0.0:
+		global_basis = (global_basis * Basis(omega.normalized(), ang)).orthonormalized()
+
+	if on_ground:
+		if _air_time > 1.0:
+			touched_down.emit(-velocity.y)
+		_air_time = 0.0
+	else:
+		_air_time += dt
+
+	_check_crash()
+
+
+## Returns [force_world, contact_point_world] or [] when the wheel is in the air.
+func _wheel_force(w: Dictionary, i: int, b: Basis, dt: float) -> Array:
+	var travel: float = spec.suspension_travel
+	var centre := global_position + b * (w.pos as Vector3)
+	var ground := _ground_height(centre.x, centre.z)
+	var bottom: float = centre.y - w.radius
+	var pen := ground - bottom
+	if pen <= 0.0:
+		wheel_compression[i] = 0.0
+		return []
+	on_ground = true
+	var contact := Vector3(centre.x, ground, centre.z)
+	var pv := velocity + b * omega.cross(b.transposed() * (contact - global_position))
+	if pen > travel + 0.12:
+		_crash("Landing gear collapsed")
+		return []
+	wheel_compression[i] = clampf(pen / travel, 0.0, 1.0)
+	var n := maxf(spec.suspension_k * pen - spec.suspension_c * pv.y, 0.0)
+	if pen > travel:  # bottomed out: very stiff
+		n += spec.suspension_k * 8.0 * (pen - travel)
+
+	# Wheel rolling direction (nose wheel steers with the rudder, less when fast).
+	var fwd := -b.z
+	if w.steer:
+		var steer_amt: float = deg_to_rad(spec.max_steer_deg) * clampf(1.0 - velocity.length() / 40.0, 0.15, 1.0)
+		fwd = fwd.rotated(b.y, -in_yaw * steer_amt)
+	fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var lat := Vector3.UP.cross(fwd).normalized()
+	var v_long := pv.dot(fwd)
+	var v_lat := pv.dot(lat)
+	wheel_spin[i] += v_long / w.radius * dt
+
+	var mu_lat := 0.9
+	var f_lat := clampf(-v_lat * n * 2.5, -mu_lat * n, mu_lat * n)
+	var roll_res := 0.02
+	var brake_amt := brakes * 0.75 if w.brake else 0.0
+	var f_long := -clampf(v_long * 4.0, -1.0, 1.0) * (roll_res + brake_amt) * n
+	return [Vector3.UP * n + lat * f_lat + fwd * f_long, contact]
+
+
+func _ground_height(x: float, z: float) -> float:
+	return maxf(world.height_at(x, z), 0.0) if world else 0.0
+
+
+func _check_crash() -> void:
+	if not world:
+		return
+	var b := global_basis
+	var gear_up := gear < 0.98
+	for p in spec.crash_points:
+		var wp := global_position + b * (p as Vector3)
+		var h: float = world.height_at(wp.x, wp.z)
+		if wp.y < maxf(h, 0.0):
+			if h < 0.0:
+				_crash("Ditched in the water")
+			elif gear_up and velocity.length() < 40.0 and b.y.y > 0.9:
+				_crash("Belly landing: the gear was up")
+			else:
+				_crash("Crashed into the ground")
+			return
+	if global_position.y < 0.5 and _ground_height(global_position.x, global_position.z) <= 0.01:
+		_crash("Ditched in the water")
+
+
+func _crash(reason: String) -> void:
+	if crashed_flag:
+		return
+	crashed_flag = true
+	velocity = Vector3.ZERO
+	omega = Vector3.ZERO
+	crashed.emit(reason)
+
+
+# ---------------------------------------------------------------- readouts
+
+func _update_readouts(delta: float) -> void:
+	var b := global_basis
+	airspeed = velocity.length()
+	ias = airspeed * sqrt(_air_density(global_position.y) / 1.225)
+	altitude = global_position.y
+	agl = global_position.y - _ground_height(global_position.x, global_position.z) - 2.08
+	vspeed = velocity.y
+	var fwd := -b.z
+	heading = fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)
+	pitch_deg = rad_to_deg(asin(clampf(fwd.y, -1.0, 1.0)))
+	bank_deg = rad_to_deg(atan2(-b.x.y, b.y.y))
+	turn_rate = rad_to_deg(-omega.y) if not on_ground else 0.0
+	# Load factor: specific force along the body up axis, in g.
+	var accel := (velocity - _last_velocity) / maxf(delta, 0.0001)
+	_last_velocity = velocity
+	var spec_force := accel + Vector3.UP * G
+	g_load = lerpf(g_load, spec_force.dot(b.y) / G, 0.2)
+
+
+var _last_velocity := Vector3.ZERO
+var _air_time := 0.0
+
+
+## Visual control surface positions (-1..1) for the 3D model.
+func surface_inputs() -> Vector3:
+	return Vector3(_ail_eff, _elev_eff, _rud_eff)
+
+
+# ---------------------------------------------------------------- multiplayer hooks
+
+## Everything another computer needs to draw this plane. Small on purpose.
+func get_state() -> Dictionary:
+	return {
+		"p": global_position, "r": global_basis.get_rotation_quaternion(), "v": velocity,
+		"c": Vector3(_ail_eff, _elev_eff, _rud_eff), "f": flaps, "g": gear, "k": canopy, "rpm": rpm,
+	}
+
+
+func apply_state(s: Dictionary) -> void:
+	global_position = s.p
+	global_basis = Basis(s.r as Quaternion)
+	velocity = s.v
+	var c: Vector3 = s.c
+	_ail_eff = c.x
+	_elev_eff = c.y
+	_rud_eff = c.z
+	flaps = s.f
+	gear = s.g
+	canopy = s.k
+	rpm = s.rpm

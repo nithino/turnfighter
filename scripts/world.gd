@@ -1,13 +1,14 @@
 extends Node3D
 ## Builds the low-poly test world in code: flat-shaded terrain, water, trees,
-## rocks, clouds and a ring course. No external assets needed.
+## clouds, an airfield with a runway, and a ring course. No external assets.
+## The runway runs north-south (heading 360 / 180) through the origin.
 ## Later this gets replaced by scenery modelled in Blender (.glb).
 
-@export var terrain_size := 3000.0      ## metres, square
-@export var terrain_cells := 96         ## grid resolution (cells per side)
+@export var terrain_size := 8000.0      ## metres, square
+@export var terrain_cells := 160        ## grid resolution (cells per side)
 @export var height_scale := 180.0
-@export var tree_count := 1500
-@export var cloud_count := 60
+@export var tree_count := 5000
+@export var cloud_count := 140
 @export var ring_count := 12
 @export var seed_value := 1234
 
@@ -15,6 +16,8 @@ var noise := FastNoiseLite.new()
 var rings: Array[Node3D] = []
 
 const WATER_LEVEL := 0.0
+const FIELD_ELEVATION := 10.0
+const RUNWAY_HALF := Vector2(22.0, 650.0)   ## half width, half length (m)
 
 
 func _ready() -> void:
@@ -27,15 +30,24 @@ func _ready() -> void:
 	_build_trees()
 	_build_clouds()
 	_build_rings()
+	_build_airfield()
 
 
 ## Terrain height at world x/z. Used by trees and by the plane for crash checks.
 func height_at(x: float, z: float) -> float:
 	var h := noise.get_noise_2d(x, z) * height_scale + 40.0
-	# Flatten a valley near the start so new players have room.
-	var d := Vector2(x, z).length()
-	var flat := clampf(d / 500.0, 0.0, 1.0)
-	return lerpf(10.0, h, flat)
+	# Flat airfield, plus a low corridor along the runway line for approaches.
+	var field := Vector2(maxf(absf(x) - RUNWAY_HALF.x - 120.0, 0.0), maxf(absf(z) - RUNWAY_HALF.y - 150.0, 0.0)).length()
+	var corridor := Vector2(maxf(absf(x) - 250.0, 0.0), maxf(absf(z) - 2600.0, 0.0)).length()
+	var flat := clampf(field / 500.0, 0.0, 1.0)
+	h = lerpf(FIELD_ELEVATION, h, flat)
+	var low := clampf(corridor / 700.0, 0.0, 1.0)
+	return lerpf(minf(h, FIELD_ELEVATION + 15.0), h, low)
+
+
+## True when x/z is on the paved runway.
+func on_runway(x: float, z: float) -> bool:
+	return absf(x) <= RUNWAY_HALF.x and absf(z) <= RUNWAY_HALF.y
 
 
 func _flat_mat(color: Color, rough := 1.0) -> StandardMaterial3D:
@@ -70,7 +82,7 @@ func _build_environment() -> void:
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.7, 0.85, 1.0)
-	env.fog_density = 0.00025
+	env.fog_density = 0.00012
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -174,6 +186,10 @@ func _build_trees() -> void:
 		var h := height_at(x, z)
 		if h < WATER_LEVEL + 5.0 or h > 110.0:
 			continue
+		if absf(x) < 160.0 and absf(z) < RUNWAY_HALF.y + 250.0:
+			continue  # keep the airfield clear
+		if absf(x) < 300.0 and absf(z) < 2600.0 and rng.randf() < 0.8:
+			continue  # thin out trees on the approach paths
 		var s := rng.randf_range(0.7, 1.5)
 		var b := Basis().scaled(Vector3(s, s, s)).rotated(Vector3.UP, rng.randf() * TAU)
 		placed.append(Transform3D(b, Vector3(x, h + 5.0 * s, z)))
@@ -204,7 +220,7 @@ func _build_clouds() -> void:
 	rng.seed = seed_value + 2
 	var idx := 0
 	for c in cloud_count:
-		var centre := Vector3(rng.randf_range(-1400, 1400), rng.randf_range(260, 420), rng.randf_range(-1400, 1400))
+		var centre := Vector3(rng.randf_range(-3800, 3800), rng.randf_range(450, 900), rng.randf_range(-3800, 3800))
 		for k in 3:
 			var s := rng.randf_range(25, 50)
 			var off := Vector3(rng.randf_range(-40, 40), rng.randf_range(-6, 6), rng.randf_range(-20, 20))
@@ -220,16 +236,16 @@ func _build_clouds() -> void:
 ## Simple ring course so there is something to fly at. Rings light up when passed.
 func _build_rings() -> void:
 	var torus := TorusMesh.new()
-	torus.inner_radius = 14.0
-	torus.outer_radius = 17.0
+	torus.inner_radius = 22.0
+	torus.outer_radius = 26.0
 	torus.rings = 24
 	torus.ring_segments = 6
 	for i in ring_count:
 		var ang := float(i) / ring_count * TAU
-		var r := 700.0
+		var r := 1600.0
 		var x := cos(ang) * r
 		var z := sin(ang) * r
-		var y := maxf(height_at(x, z), WATER_LEVEL) + 60.0 + 20.0 * sin(ang * 3.0)
+		var y := maxf(height_at(x, z), WATER_LEVEL) + 120.0 + 40.0 * sin(ang * 3.0)
 		var mi := MeshInstance3D.new()
 		mi.mesh = torus
 		mi.material_override = _flat_mat(Color(1.0, 0.75, 0.1))
@@ -249,7 +265,7 @@ func check_rings(pos: Vector3) -> bool:
 	for r in rings:
 		if r.get_meta("passed"):
 			continue
-		if r.global_position.distance_to(pos) < 16.0:
+		if r.global_position.distance_to(pos) < 24.0:
 			r.set_meta("passed", true)
 			(r as MeshInstance3D).material_override = _flat_mat(Color(0.3, 0.9, 0.4))
 			return true
@@ -268,3 +284,93 @@ func reset_rings() -> void:
 	for r in rings:
 		r.set_meta("passed", false)
 		(r as MeshInstance3D).material_override = _flat_mat(Color(1.0, 0.75, 0.1))
+
+
+# ---------------------------------------------------------------- airfield
+
+func _build_airfield() -> void:
+	var y := FIELD_ELEVATION + 0.03
+	var asphalt := _flat_mat(Color(0.2, 0.2, 0.22), 0.9)
+	var paint := _flat_mat(Color(0.95, 0.95, 0.92), 0.8)
+	var grass := _flat_mat(Color(0.33, 0.6, 0.27), 1.0)
+	# Grass strip around the runway (hides terrain facets under the runway)
+	_box("FieldGrass", Vector3(RUNWAY_HALF.x * 2.0 + 200.0, 0.02, RUNWAY_HALF.y * 2.0 + 260.0), Vector3(0, FIELD_ELEVATION + 0.005, 0), grass)
+	_box("Runway", Vector3(RUNWAY_HALF.x * 2.0, 0.04, RUNWAY_HALF.y * 2.0), Vector3(0, y, 0), asphalt)
+	# Centre-line dashes
+	var z := -RUNWAY_HALF.y + 80.0
+	while z < RUNWAY_HALF.y - 80.0:
+		_box("CL", Vector3(0.9, 0.02, 30.0), Vector3(0, y + 0.03, z + 15.0), paint)
+		z += 60.0
+	# Edge lines
+	for sx in [-1.0, 1.0]:
+		_box("Edge", Vector3(0.9, 0.02, RUNWAY_HALF.y * 2.0 - 10.0), Vector3(sx * (RUNWAY_HALF.x - 1.5), y + 0.03, 0), paint)
+	# Threshold "piano keys" and runway numbers at both ends
+	for end in [-1.0, 1.0]:
+		var zt: float = end * (RUNWAY_HALF.y - 25.0)
+		for k in 8:
+			var xk := -RUNWAY_HALF.x + 3.5 + k * 2.6 + (3.0 if k >= 4 else 0.0)
+			_box("Key", Vector3(1.8, 0.02, 30.0), Vector3(xk, y + 0.03, zt), paint)
+		var label := Label3D.new()
+		label.text = "36" if end > 0.0 else "18"
+		label.font_size = 512
+		label.pixel_size = 0.03
+		label.modulate = Color(0.95, 0.95, 0.92)
+		label.outline_size = 0
+		label.position = Vector3(0, y + 0.05, end * (RUNWAY_HALF.y - 70.0))
+		label.rotation_degrees = Vector3(-90, 0 if end > 0.0 else 180, 0)
+		label.shaded = true
+		add_child(label)
+		# Approach lights
+		for k in 6:
+			var lz: float = end * (RUNWAY_HALF.y + 30.0 + k * 30.0)
+			_box("ApproachLight", Vector3(6.0, 0.4, 0.6), Vector3(0, FIELD_ELEVATION + 0.3, lz), _glow(Color(1.0, 0.9, 0.6)))
+	# Taxiway and apron on the east side
+	_box("Taxiway", Vector3(70.0, 0.03, 14.0), Vector3(RUNWAY_HALF.x + 35.0, y - 0.005, 300.0), asphalt)
+	_box("Apron", Vector3(120.0, 0.03, 160.0), Vector3(RUNWAY_HALF.x + 130.0, y - 0.005, 300.0), asphalt)
+	# Hangars
+	var wall := _flat_mat(Color(0.75, 0.73, 0.68))
+	var roof := _flat_mat(Color(0.45, 0.25, 0.2))
+	var door := _flat_mat(Color(0.3, 0.33, 0.36))
+	for k in 2:
+		var hz := 250.0 + k * 70.0
+		var hx := RUNWAY_HALF.x + 200.0
+		_box("Hangar", Vector3(32.0, 12.0, 40.0), Vector3(hx, FIELD_ELEVATION + 6.0, hz), wall)
+		_box("HangarRoof", Vector3(34.0, 2.0, 42.0), Vector3(hx, FIELD_ELEVATION + 13.0, hz), roof)
+		_box("HangarDoor", Vector3(0.3, 10.0, 34.0), Vector3(hx - 16.1, FIELD_ELEVATION + 5.0, hz), door)
+	# Control tower
+	_box("Tower", Vector3(6.0, 20.0, 6.0), Vector3(RUNWAY_HALF.x + 140.0, FIELD_ELEVATION + 10.0, 180.0), wall)
+	_box("TowerCab", Vector3(9.0, 4.0, 9.0), Vector3(RUNWAY_HALF.x + 140.0, FIELD_ELEVATION + 22.0, 180.0), _flat_mat(Color(0.3, 0.5, 0.6), 0.2))
+	_box("TowerRoof", Vector3(10.0, 0.6, 10.0), Vector3(RUNWAY_HALF.x + 140.0, FIELD_ELEVATION + 24.3, 180.0), roof)
+	# Windsock
+	_box("WindsockPole", Vector3(0.2, 8.0, 0.2), Vector3(-RUNWAY_HALF.x - 30.0, FIELD_ELEVATION + 4.0, 500.0), paint)
+	var sock := CylinderMesh.new()
+	sock.top_radius = 0.6
+	sock.bottom_radius = 0.25
+	sock.height = 4.0
+	sock.radial_segments = 8
+	var smi := MeshInstance3D.new()
+	smi.mesh = sock
+	smi.material_override = _flat_mat(Color(1.0, 0.45, 0.1))
+	smi.position = Vector3(-RUNWAY_HALF.x - 30.0, FIELD_ELEVATION + 7.6, 502.0)
+	smi.rotation_degrees = Vector3(-80, 0, 0)
+	add_child(smi)
+
+
+func _box(n: String, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var mi := MeshInstance3D.new()
+	mi.name = n
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)
+	return mi
+
+
+func _glow(c: Color) -> StandardMaterial3D:
+	var m := _flat_mat(c)
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = 2.0
+	return m

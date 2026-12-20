@@ -1,27 +1,35 @@
 extends Node3D
-## M0 tech test entry point. Builds the world, the player's plane, a chase
-## camera, the HUD/touch controls, and handles the stress-test options.
+## Entry point. Builds the world, the player's aircraft (flight model + 3D model
+## + input), the camera and the UI, and handles spawning, crashes and traffic.
+##
+## Multiplayer later: each remote player becomes another aircraft.gd + model,
+## driven by apply_state() from the network instead of a PlayerInput node.
 
+const Aircraft := preload("res://scripts/aircraft.gd")
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
-const PlaneController := preload("res://scripts/plane_controller.gd")
+const PlayerInput := preload("res://scripts/player_input.gd")
+const CameraRig := preload("res://scripts/camera_rig.gd")
 const AIPlane := preload("res://scripts/ai_plane.gd")
 const World := preload("res://scripts/world.gd")
 const Hud := preload("res://scripts/hud.gd")
 
 var world
-var plane
-var model
-var camera: Camera3D
+var plane      ## aircraft.gd (flight model)
+var model      ## aircraft_model.gd (visuals)
+var input      ## player_input.gd
+var camera     ## camera_rig.gd
 var hud
-var ai_root: Node3D
-var autopilot := false
-var _autopilot_angle := 0.0
+var traffic_root: Node3D
+var model_tris := 0
+var _smoke: CPUParticles3D
+var _refuel_msg := false
 
 const PAINTS := [
-	[Color(0.9, 0.25, 0.2), Color(0.95, 0.95, 0.95), Color(0.15, 0.3, 0.8)],
-	[Color(1.0, 0.8, 0.1), Color(0.15, 0.15, 0.15), Color(0.95, 0.4, 0.1)],
-	[Color(0.2, 0.7, 0.4), Color(0.9, 0.9, 0.8), Color(0.6, 0.3, 0.8)],
-	[Color(0.3, 0.5, 0.95), Color(1.0, 1.0, 1.0), Color(1.0, 0.3, 0.5)],
+	[Color(0.85, 0.12, 0.1), Color(0.93, 0.93, 0.9), Color(0.1, 0.2, 0.55)],
+	[Color(0.95, 0.75, 0.1), Color(0.15, 0.15, 0.15), Color(0.9, 0.35, 0.05)],
+	[Color(0.35, 0.4, 0.3), Color(0.55, 0.6, 0.55), Color(0.9, 0.85, 0.2)],
+	[Color(0.75, 0.77, 0.8), Color(0.75, 0.77, 0.8), Color(0.1, 0.1, 0.12)],
+	[Color(0.1, 0.25, 0.6), Color(0.95, 0.95, 0.95), Color(0.95, 0.3, 0.45)],
 ]
 var _paint_index := 0
 
@@ -31,138 +39,198 @@ func _ready() -> void:
 	world.name = "World"
 	add_child(world)
 
-	plane = PlaneController.new()
+	plane = Aircraft.new()
 	plane.name = "Player"
 	plane.world = world
-	plane.position = Vector3(0, 120, 300)
 	add_child(plane)
 	model = AircraftModel.new()
 	model.name = "Model"
+	model.plane = plane
 	model.segments = Settings.detail_segments()
 	plane.add_child(model)
-	plane.reset_plane()
+	model_tris = model.triangle_count()
 
-	ai_root = Node3D.new()
-	ai_root.name = "AIPlanes"
-	add_child(ai_root)
+	input = PlayerInput.new()
+	input.name = "PlayerInput"
+	input.plane = plane
+	add_child(input)
 
-	camera = Camera3D.new()
-	camera.fov = 70.0
-	camera.far = 4000.0
+	traffic_root = Node3D.new()
+	traffic_root.name = "Traffic"
+	add_child(traffic_root)
+
+	camera = CameraRig.new()
+	camera.target = plane
+	camera.model = model
 	add_child(camera)
 	camera.make_current()
-	_snap_camera()
 
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
+	input.message.connect(hud.flash)
 
+	_smoke = _make_smoke()
+	add_child(_smoke)
+
+	plane.crashed.connect(_on_crashed)
+	plane.touched_down.connect(_on_touchdown)
+	Settings.detail_changed.connect(_on_detail_changed)
 	get_viewport().scaling_3d_scale = Settings.render_scale
 
-	# Optional command-line test options, e.g.:  -- --detail=2 --ai=10 --scale=0.7 --autobench
+	var start_air := false
+	# Command-line options, e.g.:  -- --detail=2 --traffic=10 --scale=0.7 --air
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--detail="):
 			Settings.detail_index = clampi(int(arg.get_slice("=", 1)), 0, Settings.DETAIL_PRESETS.size() - 1)
 			_on_detail_changed()
-		elif arg.begins_with("--ai="):
-			add_ai_planes(int(arg.get_slice("=", 1)))
+		elif arg.begins_with("--traffic="):
+			add_traffic(int(arg.get_slice("=", 1)))
 		elif arg.begins_with("--scale="):
 			Settings.render_scale = clampf(float(arg.get_slice("=", 1)), 0.25, 1.0)
 			get_viewport().scaling_3d_scale = Settings.render_scale
-	Settings.detail_changed.connect(_on_detail_changed)
-	plane.ring_passed.connect(func(n): hud.flash("Ring %d / %d!" % [n, world.ring_count]))
-	plane.bumped.connect(func(): hud.flash("Bump! Pull up!"))
-
-
-func _process(delta: float) -> void:
-	if autopilot:
-		_fly_autopilot(delta)
+		elif arg == "--air":
+			start_air = true
+		elif arg.begins_with("--test-script="):
+			# Developer hook: attach a script (e.g. an automated flight test) as a child node.
+			var test_node := Node.new()
+			test_node.set_script(load(arg.get_slice("=", 1)))
+			test_node.set("main", self)
+			add_child.call_deferred(test_node)
+	if start_air:
+		spawn_air()
 	else:
-		plane.touch_roll = hud.stick_value().x
-		plane.touch_pitch = hud.stick_value().y
-		plane.touch_throttle = hud.throttle_input()
-	_follow_camera(delta)
+		spawn_runway()
 
 
-# ---------------------------------------------------------------- camera
+# ---------------------------------------------------------------- spawning
 
-func _camera_target() -> Transform3D:
-	# Behind and above the plane, but only follows yaw + some pitch,
-	# so rolling doesn't spin the whole world (less motion sickness for kids).
-	var fwd: Vector3 = -plane.global_basis.z
-	var flat := Vector3(fwd.x, fwd.y * 0.5, fwd.z).normalized()
-	var pos: Vector3 = plane.global_position - flat * 15.0 + Vector3.UP * 4.0
-	return Transform3D(Basis.looking_at(plane.global_position + fwd * 20.0 - pos, Vector3.UP), pos)
-
-
-func _snap_camera() -> void:
-	camera.global_transform = _camera_target()
+func spawn_runway() -> void:
+	_smoke.emitting = false
+	hud.hide_crash()
+	plane.spawn_on_ground(Vector3(0, world.FIELD_ELEVATION, world.RUNWAY_HALF.y - 45.0), 0.0)
+	_after_spawn()
+	hud.flash("Runway 36. Brakes are ON: tap B, then full throttle")
 
 
-func _follow_camera(delta: float) -> void:
-	var t := _camera_target()
-	var w := 1.0 - exp(-6.0 * delta)
-	camera.global_position = camera.global_position.lerp(t.origin, w)
-	camera.global_basis = camera.global_basis.slerp(t.basis.orthonormalized(), w).orthonormalized()
+func spawn_air() -> void:
+	_smoke.emitting = false
+	hud.hide_crash()
+	# 4 km south of the field, 450 m up, heading north toward runway 36.
+	plane.spawn_in_air(Vector3(0, 450, 4000), 0.0, 85.0)
+	_after_spawn()
+	hud.flash("In the air, heading for runway 36")
 
 
-# ---------------------------------------------------------------- autopilot (benchmark)
-
-func set_autopilot(on: bool) -> void:
-	autopilot = on
-	plane.set_physics_process(not on)
-	if on:
-		_autopilot_angle = 0.0
+func _after_spawn() -> void:
+	plane.reset_physics_interpolation()
+	camera.snap()
+	world.reset_rings()
+	_refuel_msg = false
 
 
-func _fly_autopilot(delta: float) -> void:
-	# Fixed route over the whole map so every benchmark run renders the same things.
-	_autopilot_angle += delta * 0.12
-	var r := 700.0
-	var p := Vector3(cos(_autopilot_angle) * r, 0, sin(_autopilot_angle) * r)
-	p.y = maxf(world.height_at(p.x, p.z), 0.0) + 90.0
-	var tangent := Vector3(-sin(_autopilot_angle), 0, cos(_autopilot_angle))
-	plane.look_at_from_position(p, p + tangent, Vector3.UP)
-	plane.rotate_object_local(Vector3.FORWARD, deg_to_rad(15.0))
+# ---------------------------------------------------------------- events
+
+func _physics_process(delta: float) -> void:
+	if plane.crashed_flag:
+		return
+	if world.check_rings(plane.global_position):
+		hud.flash("Ring %d / %d!" % [world.rings_passed(), world.ring_count])
+	# Refuel when stopped on the ground with the throttle closed.
+	if plane.on_ground and plane.airspeed < 0.5 and plane.throttle < 0.05 and plane.fuel < plane.spec.fuel_max:
+		plane.fuel = minf(plane.fuel + 15.0 * delta, plane.spec.fuel_max)
+		if not _refuel_msg:
+			hud.flash("Refuelling...")
+			_refuel_msg = true
+	elif plane.airspeed > 2.0:
+		_refuel_msg = false
 
 
-# ---------------------------------------------------------------- stress-test options
+func _on_crashed(reason: String) -> void:
+	hud.show_crash(reason)
+	_smoke.global_position = plane.global_position
+	_smoke.restart()
+	_smoke.emitting = true
+
+
+func _on_touchdown(sink_rate: float) -> void:
+	if plane.airspeed < 15.0:
+		return
+	var fpm := sink_rate * 196.85
+	var verdict := "Butter!" if fpm < 200.0 else ("Good landing" if fpm < 450.0 else ("Firm landing" if fpm < 700.0 else "Hard landing!"))
+	var where := "" if world.on_runway(plane.global_position.x, plane.global_position.z) else "  (off the runway)"
+	hud.flash("Touchdown %d %s - %s%s" % [int(Settings.vs_value(sink_rate)), Settings.vs_unit(), verdict, where])
+
+
+func _make_smoke() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.emitting = false
+	p.amount = 80
+	p.lifetime = 5.0
+	var m := SphereMesh.new()
+	m.radius = 1.5
+	m.height = 3.0
+	m.radial_segments = 8
+	m.rings = 4
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.15, 0.15, 0.15, 0.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.UP
+	p.spread = 25.0
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 7.0
+	p.gravity = Vector3(0, 1.5, 0)
+	p.scale_amount_min = 1.0
+	p.scale_amount_max = 3.0
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.5, 0.1, 0.9))
+	grad.set_color(1, Color(0.2, 0.2, 0.2, 0.0))
+	p.color_ramp = grad
+	return p
+
+
+# ---------------------------------------------------------------- options
 
 func _on_detail_changed() -> void:
 	model.segments = Settings.detail_segments()
 	model.rebuild()
-	for ai in ai_root.get_children():
-		var m = ai.get_child(0)
+	model_tris = model.triangle_count()
+	for t in traffic_root.get_children():
+		var m = t.get_child(0)
 		m.segments = Settings.detail_segments()
 		m.rebuild()
 
 
-func add_ai_planes(n: int) -> void:
+func add_traffic(n: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	for i in n:
 		var ai := AIPlane.new()
-		ai.centre = Vector3(rng.randf_range(-300, 300), 0, rng.randf_range(-300, 300))
-		ai.radius = rng.randf_range(150, 450)
-		ai.height = rng.randf_range(110, 220)
-		ai.speed = rng.randf_range(35, 60)
+		ai.centre = Vector3(rng.randf_range(-1500, 1500), 0, rng.randf_range(-1500, 1500))
+		ai.radius = rng.randf_range(400, 1200)
+		ai.height = rng.randf_range(250, 600)
+		ai.speed = rng.randf_range(70, 100)
 		ai.angle = rng.randf() * TAU
 		var m := AircraftModel.new()
 		m.segments = Settings.detail_segments()
+		m.idle_gear = 0.0
 		var pal: Array = PAINTS[rng.randi() % PAINTS.size()]
 		m.primary = pal[0]
 		m.secondary = pal[1]
 		m.trim = pal[2]
 		ai.add_child(m)
-		ai_root.add_child(ai)
+		traffic_root.add_child(ai)
 
 
-func clear_ai_planes() -> void:
-	for c in ai_root.get_children():
+func clear_traffic() -> void:
+	for c in traffic_root.get_children():
 		c.queue_free()
 
 
-func ai_count() -> int:
-	return ai_root.get_child_count()
+func traffic_count() -> int:
+	return traffic_root.get_child_count()
 
 
 func cycle_render_scale() -> void:
@@ -171,25 +239,8 @@ func cycle_render_scale() -> void:
 	Settings.render_scale = steps[(i + 1) % steps.size()]
 	get_viewport().scaling_3d_scale = Settings.render_scale
 
-	# Optional command-line test options, e.g.:  -- --detail=2 --ai=10 --scale=0.7 --autobench
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--detail="):
-			Settings.detail_index = clampi(int(arg.get_slice("=", 1)), 0, Settings.DETAIL_PRESETS.size() - 1)
-			_on_detail_changed()
-		elif arg.begins_with("--ai="):
-			add_ai_planes(int(arg.get_slice("=", 1)))
-		elif arg.begins_with("--scale="):
-			Settings.render_scale = clampf(float(arg.get_slice("=", 1)), 0.25, 1.0)
-			get_viewport().scaling_3d_scale = Settings.render_scale
-
 
 func cycle_paint() -> void:
 	_paint_index = (_paint_index + 1) % PAINTS.size()
 	var p: Array = PAINTS[_paint_index]
 	model.set_paint(p[0], p[1], p[2])
-
-
-func reset_player() -> void:
-	plane.reset_plane()
-	world.reset_rings()
-	_snap_camera()
