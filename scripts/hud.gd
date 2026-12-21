@@ -18,7 +18,8 @@ const HELP := """FLYING
   [ / ]                      elevator trim
   O                          open / close canopy
   K                          tailhook down / up (carrier landings)
-  Enter                      drop bombs / fire rockets
+  Enter                      drop bombs / fire rockets / missiles
+  Full throttle (100%)       afterburner on jets (AB on the HUD)
   N                          next aircraft (Esc > Aircraft to pick)
 
 VIEW
@@ -39,6 +40,9 @@ FIRST FLIGHT
   4. Climb, then press G for gear up and V to raise flaps.
   WW1 planes: no brakes or flaps, fixed gear. Push the stick
   forward to lift the tail, lift off at ~45 kt.
+  Jets: one notch of flaps, full throttle for afterburner,
+  rotate at ~150 kt. Engines spool slowly: plan ahead.
+  The F-14's wings sweep back by themselves as you speed up.
   Landing: slow to ~110 kt, gear down (G), full flaps (F x3),
   aim for the runway at ~85 kt, gently raise the nose just before touchdown.
 

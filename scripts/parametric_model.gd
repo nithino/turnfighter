@@ -29,6 +29,7 @@ var _head_pitch := 0.0
 const INSIGNIA := {
 	"uk": [Color(0.1, 0.18, 0.5), Color(0.95, 0.95, 0.93), Color(0.75, 0.1, 0.1)],
 	"fr": [Color(0.75, 0.1, 0.1), Color(0.95, 0.95, 0.93), Color(0.1, 0.18, 0.5)],
+	"in": [Color(0.95, 0.5, 0.12), Color(0.95, 0.95, 0.93), Color(0.08, 0.45, 0.16)],
 }
 
 
@@ -58,7 +59,10 @@ func rebuild() -> void:
 	_mats["black"] = _mat(Color(0.03, 0.03, 0.03), 0.6, 0.0)
 	_mats["white"] = _mat(Color(0.95, 0.95, 0.93), 0.6, 0.0)
 	var seg := maxi(segments, 8)
-	_mono = _shape.get("kind", "biplane") == "monoplane"
+	_mono = _shape.get("kind", "biplane") in ["monoplane", "jet"]
+	if _shape.get("kind", "") == "jet":
+		_build_jet(seg)
+		return
 	_build_fuselage_p(seg)
 	_build_wings_p(seg)
 	if _shape.wings.size() > 1:
@@ -76,6 +80,11 @@ func rebuild() -> void:
 
 
 var _mono := false
+
+
+## Overridden by jet_model.gd.
+func _build_jet(_seg: int) -> void:
+	pass
 
 
 static func AircraftData_get(id: String) -> Dictionary:
@@ -342,7 +351,7 @@ func _wing_sec(w: Dictionary, x: float, side: float) -> Array:
 	else:
 		c = lerpf(root, float(w.get("tip_chord", root)), u)
 	# Rounded tip over the last 8% of the span.
-	var tip := smoothstep(0.92, 1.0, u)
+	var tip := 0.0 if w.get("square_tip", false) else smoothstep(0.92, 1.0, u)
 	var c2 := c * lerpf(1.0, 0.5, tip * tip)
 	le_z += (c - c2) * 0.35
 	var t: float = w.get("thick", 0.065) * lerpf(1.0, 0.7, u)
@@ -936,6 +945,13 @@ func _mark(ins: String, pos: Vector3, b: Basis, r: float, n: int) -> void:
 		d.radial_segments = n
 		var di := _add("Hinomaru", d, root)
 		di.material_override = _mat(Color(0.75, 0.06, 0.06), 0.6, 0.0)
+		return
+	if ins == "su":
+		# Red star with a white border.
+		var w := _add("StarBorder", _star_mesh(r * 1.12), root, "white")
+		var red := _add("Star", _star_mesh(r * 0.95), root)
+		red.material_override = _mat(Color(0.75, 0.06, 0.06), 0.6, 0.0)
+		red.position = Vector3(0, 0.003, 0)
 		return
 	if ins == "us":
 		var blue := _mat(Color(0.08, 0.13, 0.35), 0.6, 0.0)

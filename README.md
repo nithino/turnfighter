@@ -183,3 +183,18 @@ Spitfire LF IX, P-51D Mustang, Bf 109 G-6, A6M2 Zero, F4U-4 Corsair. New in the 
 | Bf 109 G-6 | 631 / 640 | 20.6 / 22.7 |
 | A6M2 Zero | 525 / 533 | 15.9 / 15.7 |
 | F4U-4 Corsair | 702 / 717 | 19.8 / 22.1 |
+
+### Cold War jets (v0.4.0)
+
+MiG-21bis, F-4E Phantom II, F-14A Tomcat, F-16C, Su-27, Jaguar IS. Jet engines (thrust lapse with density, ram effect, slow spool, afterburner above 97% throttle, TSFC fuel burn), Mach number with transonic/supersonic wave drag, g limiter, code-built jet models (`scripts/jet_model.gd`: intakes, nozzles with afterburner flame, twin fins, swing wings, tricycle gear) and guided missiles. Jets keep cd0 = 0.021 and fit the wave-drag peak to the published top speed. Runway is now 2.8 km.
+
+| Plane | Top speed sim/pub (km/h) |
+|---|---|
+| MiG-21bis | 2117 / 2175 |
+| F-4E | 2251 / 2301 |
+| F-14A | 2449 / 2515 |
+| F-16C | 2077 / 2124 |
+| Su-27 | 2456 / 2500 |
+| Jaguar IS | 1650 / 1699 |
+
+Climb rates are 50-90% of the published figures (those are light-weight maximums); the spec test reports them but does not fail on them.

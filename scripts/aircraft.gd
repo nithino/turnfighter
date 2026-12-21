@@ -1,4 +1,6 @@
 extends Node3D
+
+const Derive := preload("res://scripts/aircraft_derive.gd")
 ## Realistic-style flight model for one aircraft.
 ##
 ## - Forces: lift (with stall), drag (parasite + induced + gear + flaps), thrust
@@ -78,6 +80,9 @@ var _rng := RandomNumberGenerator.new()
 var _hook_prev := Vector3.ZERO
 var on_carrier := false      ## wheels on a carrier deck
 var last_thrust := 0.0       ## N, for readouts and tests
+var mach := 0.0              ## flight Mach number
+var afterburner := 0.0       ## 0..1 reheat light-up (jets with afterburners)
+var _fuel_flow := 0.0        ## kg/s, set by the engine model
 var last_drag := 0.0         ## N
 
 const HOOK_PIVOT := Vector3(0.0, -0.38, 3.6)
@@ -199,13 +204,17 @@ func _update_systems(dt: float) -> void:
 		fuel = 0.0
 		engine_running = false
 	var target: float = (spec.idle_power + (1.0 - spec.idle_power) * throttle) if engine_running else 0.0
-	power = move_toward(power, target, dt * 0.8)
+	# Jet engines spool up much more slowly than piston engines.
+	power = move_toward(power, target, dt * (0.35 if is_jet() else 0.8))
+	# Afterburner: the last few percent of throttle, once the core is at full power.
+	var want_ab: bool = is_jet() and spec.thrust_ab > spec.thrust_dry and engine_running and throttle > 0.97 and power > 0.95
+	afterburner = move_toward(afterburner, 1.0 if want_ab else 0.0, dt / (1.2 if want_ab else 0.4))
 	var rpm_target: float = lerpf(spec.rpm_idle, spec.rpm_max, clampf((power - spec.idle_power) / (1.0 - spec.idle_power), 0.0, 1.0)) if engine_running else 0.0
 	# Windmilling: airflow keeps the propeller turning slowly with the engine off.
 	if not engine_running:
 		rpm_target = airspeed * 8.0
 	rpm = move_toward(rpm, rpm_target, dt * 1500.0)
-	fuel -= spec.fuel_burn_full * power * dt
+	fuel -= (_fuel_flow if is_jet() else spec.fuel_burn_full * power) * dt
 
 
 # ---------------------------------------------------------------- physics
@@ -222,6 +231,10 @@ func _physics_process(delta: float) -> void:
 		if crashed_flag:
 			return
 	_update_readouts(delta)
+
+
+func is_jet() -> bool:
+	return spec.get("engine_type", "") == "jet"
 
 
 ## Engine power available at air density rho, as a fraction of rated power.
@@ -281,7 +294,8 @@ func _step(dt: float) -> void:
 	# Ground effect: less induced drag within one wingspan of the ground.
 	var ge := clampf(agl / spec.wing_span, 0.0, 1.0)
 	k *= lerpf(0.55, 1.0, ge)
-	var cd: float = spec.cd0 + spec.cd_gear * gear + spec.cd_flaps * flaps + k * cl * cl + 1.1 * pow(sin(alpha), 2)
+	mach = v / Derive.speed_of_sound(global_position.y)
+	var cd: float = spec.cd0 + Derive.wave_drag(spec, mach) + spec.cd_gear * gear + spec.cd_flaps * flaps + k * cl * cl + 1.1 * pow(sin(alpha), 2)
 	cd += canopy * 0.01 + store_drag
 
 	var force := Vector3.DOWN * m * G
@@ -298,7 +312,13 @@ func _step(dt: float) -> void:
 	# --- thrust (power-limited propeller, weaker in thin air)
 	var dens_ratio := rho / 1.225
 	var thrust := 0.0
-	if engine_running:
+	_fuel_flow = 0.0
+	if engine_running and is_jet():
+		var jt := Derive.jet_thrust(spec, rho, mach, power, afterburner)
+		thrust = jt.x + jt.y
+		# Thrust-specific fuel consumption: ~0.8 lb/lbf/h dry, ~2 with reheat.
+		_fuel_flow = jt.x * spec.tsfc_dry + jt.y * spec.tsfc_ab
+	elif engine_running:
 		var p_avail: float = spec.power * power * power_lapse(rho)
 		var eta: float = spec.prop_efficiency
 		if spec.has("prop_eta_low"):
@@ -313,6 +333,12 @@ func _step(dt: float) -> void:
 	var r_rate := -omega.y  # yaw right +
 	_ail_eff = clampf(in_roll, -1.0, 1.0)
 	_elev_eff = clampf(in_pitch + trim * 0.35, -1.0, 1.0)
+	# g limiter (fly-by-wire or a pilot respecting the limit): cap the elevator at
+	# the angle of attack that pulls the plane's g limit at this dynamic pressure.
+	if spec.get("g_limit", 0.0) > 0.0 and q > 1.0 and not on_ground:
+		var a_g: float = (spec.g_limit * m * G / (q * spec.wing_area) - spec.cl0) / spec.cl_alpha
+		var e_max: float = maxf(a_g * spec.pitch_stability / spec.pitch_power, 0.15)
+		_elev_eff = clampf(_elev_eff, -e_max * 0.5, e_max)
 	_rud_eff = clampf(in_yaw, -1.0, 1.0)
 	if auto_rudder and not on_ground:
 		_rud_eff = clampf(_rud_eff + beta * 6.0 + _ail_eff * 0.15, -1.0, 1.0)

@@ -62,6 +62,7 @@ func _start_top_speed() -> void:
 	p.spawn_in_air(Vector3(0, p.spec.published.get("top_speed_alt_m", 0.0) + 300.0, 4000), 0.0, vmax * 0.95)
 	p.throttle = 1.0
 	p.power = 1.0
+	p.afterburner = 1.0 if p.is_jet() else 0.0
 	_clean(p)
 
 
@@ -69,7 +70,7 @@ func _start_stall() -> void:
 	var p = main.plane
 	stage = "stall"
 	t = 0.0
-	p.spawn_in_air(Vector3(0, 1200.0, 4000), 0.0, vmax * 0.6)
+	p.spawn_in_air(Vector3(0, 1200.0, 4000), 0.0, minf(vmax * 0.6, p.approach_speed() * 1.6))
 	p.throttle = 0.0
 	p.power = 0.05
 	_clean(p)
@@ -91,9 +92,12 @@ func _start_climb(stall_ias: float) -> void:
 	climb_pitch = 10.0
 	energy_t0 = -1.0
 	climb_v = p.spec.get("prop_v_low", stall_ias * 1.45)
+	if p.is_jet():
+		climb_v = minf(0.8 * 340.0, vmax * 0.9)  # jets: best climb near Mach 0.8 at sea level
 	p.spawn_in_air(Vector3(0, 300.0, 4000), 0.0, climb_v)
 	p.throttle = 1.0
 	p.power = 1.0
+	p.afterburner = 1.0 if p.is_jet() else 0.0
 	_clean(p)
 
 
@@ -101,6 +105,10 @@ func _start_takeoff() -> void:
 	stage = "takeoff"
 	t = 0.0
 	main.spawn_runway()
+	# Jets take off with the first flap setting.
+	if main.plane.is_jet() and main.plane.spec.flap_notches.size() > 1:
+		main.plane.flap_notch = 1
+		main.plane.flaps = main.plane.spec.flap_notches[1]
 	start_z = main.plane.global_position.z
 	row.takeoff = "no liftoff"
 
@@ -173,9 +181,14 @@ func _tick() -> void:
 			var stall_v: float = sqrt(2.0 * p.mass() * 9.81 / (1.225 * sp.wing_area * sp.cl_max))
 			if p.on_ground:
 				# Stick forward to raise the tail, then rotate gently near flying speed.
-				p.in_pitch = -0.5 if p.ias < stall_v * 0.8 else 0.35
+				var tricycle: bool = sp.wheels.any(func(w): return w.name == "Nose")
+				if tricycle:
+					# Nose wheel stays down until rotation speed.
+					p.in_pitch = 0.0 if p.ias < stall_v * 1.05 else clampf((12.0 - p.pitch_deg) * 0.08 - p.omega.x * 0.8, -0.3, 0.8)
+				else:
+					p.in_pitch = -0.5 if p.ias < stall_v * 0.8 else 0.35
 			else:
-				p.in_pitch = clampf((8.0 - p.pitch_deg) * 0.06 - p.omega.x * 0.5, -1.0, 1.0)
+				p.in_pitch = clampf(((12.0 if p.is_jet() else 8.0) - p.pitch_deg) * 0.06 - p.omega.x * (0.8 if p.is_jet() else 0.5), -1.0, 1.0)
 			if OS.get_environment("SPEC_TEST_LOG") != "" and int(t * 120.0) % 60 == 0:
 				print("%5.1fs ias %5.1f pitch %5.1f bank %5.1f hdg %5.1f agl %5.1f gnd %s comp %s in_p %.2f" % [t, p.ias * 3.6, p.pitch_deg, p.bank_deg, p.heading, p.agl, p.on_ground, str(p.wheel_compression), p.in_pitch])
 			if p.crashed_flag:

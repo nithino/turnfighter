@@ -24,6 +24,7 @@ const ERAS := [
 const CATALOGS := [
 	preload("res://scripts/planes/ww1.gd"),
 	preload("res://scripts/planes/ww2.gd"),
+	preload("res://scripts/planes/cold_war.gd"),
 ]
 
 const Derive := preload("res://scripts/aircraft_derive.gd")
@@ -41,6 +42,13 @@ const DEFAULTS := {
 	"model": "kestrel",
 	"stores": [],
 	"guns": [],
+	"thrust_dry": 0.0,
+	"thrust_ab": 0.0,
+	"tsfc_dry": 2.27e-5,   ## kg/(N s), ~0.8 lb/lbf/h
+	"tsfc_ab": 5.7e-5,     ## ~2.0 lb/lbf/h for the reheat part
+	"cd_wave": 0.0,
+	"mach_crit": 0.85,
+	"g_limit": 0.0,
 }
 
 ## Hand-tuned planes (full specs).

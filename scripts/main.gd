@@ -8,6 +8,7 @@ extends Node3D
 const Aircraft := preload("res://scripts/aircraft.gd")
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
 const ParametricModel := preload("res://scripts/parametric_model.gd")
+const JetModel := preload("res://scripts/jet_model.gd")
 const AircraftData := preload("res://scripts/aircraft_data.gd")
 const Stores := preload("res://scripts/stores.gd")
 const PlayerInput := preload("res://scripts/player_input.gd")
@@ -130,7 +131,12 @@ func _ready() -> void:
 func _make_model() -> void:
 	if model:
 		model.free()
-	model = ParametricModel.new() if plane.spec.model == "parametric" else AircraftModel.new()
+	if plane.spec.model != "parametric":
+		model = AircraftModel.new()
+	elif plane.spec.shape.get("kind", "") == "jet":
+		model = JetModel.new()
+	else:
+		model = ParametricModel.new()
 	model.name = "Model"
 	model.plane = plane
 	model.segments = Settings.detail_segments()

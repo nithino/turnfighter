@@ -47,19 +47,22 @@ func _run() -> void:
 		cam.mode = cam.Mode.ORBIT
 		cam.look_yaw = 215.0
 		cam.look_pitch = -12.0
-		cam.orbit_distance = 13.0
+		var length: float = main.plane.spec.published.get("length", 8.0) if main.plane.spec.has("published") else 8.0
+		cam.orbit_distance = maxf(13.0, length * 1.3)
 		cam.fov = 50.0
 		main.plane.throttle = 0.25
 		await _frames(40)
 		await _shot(id + "_ground")
 		# In flight, banking, from behind and above.
 		main.plane.spawn_in_air(Vector3(300, 400, 2500), 30.0, main.plane.spec.ref_speed)
-		main.plane.throttle = 0.9
+		main.plane.throttle = 1.0 if main.plane.is_jet() else 0.9
+		main.plane.gear_cmd_down = false
+		main.plane.gear = 0.0
 		main.plane.in_roll = 0.35
 		main.plane.in_pitch = 0.2
 		cam.look_yaw = 120.0
 		cam.look_pitch = -15.0
-		cam.orbit_distance = 12.0
+		cam.orbit_distance = maxf(12.0, length * 1.4)
 		await _frames(50)
 		await _shot(id + "_air")
 	get_tree().quit()

@@ -20,7 +20,7 @@ const TYPES := {
 	"bomb": {"drag": 0.0012, "radius": 12.0, "damage": 60.0, "burn": 0.0, "accel": 0.0, "cd": 0.0004},
 	"rocket": {"drag": 0.0006, "radius": 5.0, "damage": 25.0, "burn": 1.8, "accel": 60.0, "cd": 0.0008},
 	"tank": {"drag": 0.003, "radius": 0.0, "damage": 0.0, "burn": 0.0, "accel": 0.0, "cd": 0.002},
-	"missile": {"drag": 0.0015, "radius": 15.0, "damage": 100.0, "burn": 3.0, "accel": 180.0, "cd": 0.0003},
+	"missile": {"drag": 0.0008, "radius": 15.0, "damage": 100.0, "burn": 2.5, "accel": 200.0, "cd": 0.00006, "guided": true},
 	"hvar": {"drag": 0.0008, "radius": 10.0, "damage": 50.0, "burn": 1.0, "accel": 230.0, "cd": 0.0003},
 }
 
@@ -44,6 +44,8 @@ func _ready() -> void:
 		"rocket": _mat(Color(0.45, 0.42, 0.38), 0.5, 0.4),
 		"wood": _mat(Color(0.55, 0.4, 0.22), 0.8, 0.0),
 		"tank": _mat(Color(0.7, 0.72, 0.74), 0.35, 0.7),
+		"missile": _mat(Color(0.9, 0.9, 0.88), 0.4, 0.1),
+		"seeker": _mat(Color(0.08, 0.1, 0.12), 0.1, 0.5),
 		"flash": _flash_mat(),
 	}
 
@@ -130,8 +132,59 @@ func _release(a: Dictionary) -> void:
 	node.global_transform = xf
 	var t: Dictionary = type_of(a.def)
 	var fwd: Vector3 = -plane.global_basis.z
-	var vel: Vector3 = plane.velocity - plane.global_basis.y * (1.5 if a.def.type != "rocket" else 0.0)
-	_flying.append({"node": node, "vel": vel, "t": 0.0, "type": a.def.type, "fwd": fwd, "def": t, "spin": 0.0})
+	var vel: Vector3 = plane.velocity - plane.global_basis.y * (1.5 if not a.def.type in ["rocket", "missile"] else 0.0)
+	var f := {"node": node, "vel": vel, "t": 0.0, "type": a.def.type, "fwd": fwd, "def": t, "spin": 0.0}
+	if t.get("guided", false):
+		f.target = _pick_target(node.global_position, fwd)
+		f.trail = _make_trail(node)
+		if f.target:
+			message.emit("%s: locked on %s" % [a.def.name, String(f.target.name)])
+	_flying.append(f)
+
+
+## Air-to-air seeker: the nearest damageable target within 30 degrees of the
+## nose and 10 km. Returns null when nothing is in the seeker's view.
+func _pick_target(from: Vector3, fwd: Vector3) -> Node3D:
+	var best: Node3D = null
+	var best_d := 10000.0
+	for n in get_tree().get_nodes_in_group("damageable"):
+		if not (n is Node3D) or n == plane:
+			continue
+		var to: Vector3 = (n as Node3D).global_position - from
+		var d := to.length()
+		if d < 50.0 or d > best_d:
+			continue
+		if fwd.angle_to(to) < deg_to_rad(30.0):
+			best = n
+			best_d = d
+	return best
+
+
+## Smoke trail that follows the missile while the motor burns.
+func _make_trail(node: Node3D) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 60
+	p.lifetime = 2.5
+	p.local_coords = false
+	var pm := SphereMesh.new()
+	pm.radius = 0.5
+	pm.height = 1.0
+	pm.radial_segments = 6
+	pm.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.85, 0.85, 0.85, 0.45)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.material = mat
+	p.mesh = pm
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 0.0
+	p.initial_velocity_max = 0.5
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.6
+	node.add_child(p)
+	p.position = Vector3(0, 0, 1.6)
+	return p
 
 
 func _physics_process(delta: float) -> void:
@@ -144,10 +197,27 @@ func _physics_process(delta: float) -> void:
 		f.t += delta
 		var v: Vector3 = f.vel
 		var d: Dictionary = f.def
+		if d.get("guided", false) and f.t > 0.3:
+			# Proportional navigation toward the target, turn limited to 30 g.
+			var tgt = f.get("target")
+			if tgt != null and is_instance_valid(tgt):
+				var to: Vector3 = (tgt as Node3D).global_position - node.global_position
+				if to.length() < 12.0:
+					_explode(node.global_position, d.radius, d.damage)
+					node.queue_free()
+					_flying.remove_at(i)
+					continue
+				var want := to.normalized() * maxf(v.length(), 1.0)
+				var turn := (want - v).limit_length(30.0 * 9.81 * delta)
+				v += turn
+				f.fwd = v.normalized()
 		if f.t < d.burn:
 			v += (f.fwd as Vector3) * d.accel * delta
+		elif f.has("trail") and is_instance_valid(f.trail):
+			(f.trail as CPUParticles3D).emitting = false
 		v += Vector3.DOWN * 9.81 * delta
-		v -= v * v.length() * d.cd * delta
+		var rho := exp(-maxf(node.global_position.y, 0.0) / 8500.0)
+		v -= v * v.length() * d.cd * rho * delta
 		f.vel = v
 		node.global_position += v * delta
 		if v.length() > 1.0:
@@ -158,6 +228,8 @@ func _physics_process(delta: float) -> void:
 			node.global_basis = node.global_basis.slerp(target, clampf(delta * (2.0 if f.type == "tank" else 4.0), 0.0, 1.0)).orthonormalized()
 		var p := node.global_position
 		var surf: float = world.surface_height(p) if world and world.has_method("surface_height") else 0.0
+		if d.get("guided", false) and f.t > 40.0:
+			_explode(p, d.radius * 0.5, 0.0)  # self-destruct
 		if p.y <= surf or f.t > 40.0:
 			if f.t <= 40.0 and d.radius > 0.0:
 				_explode(Vector3(p.x, surf, p.z), d.radius, d.damage)
@@ -239,6 +311,29 @@ func _build(def: Dictionary) -> Node3D:
 			_part(root, _cone(0.045, 0.18, Vector3(0, 0, -0.34)), "rocket")
 			# Le Prieur rockets ride on a long wooden guide stick.
 			_part(root, _tube([Vector3(0, -0.03, 0.2), Vector3(0, -0.03, 1.3)], 0.012), "wood")
+		"missile":
+			# Air-to-air missile: white body, dark seeker head, canards and tail fins.
+			var k := pow(mass / 86.0, 1.0 / 3.0)
+			var r := 0.064 * k
+			var half := 1.45 * k
+			_part(root, _tube([Vector3(0, 0, -half + 0.25 * k), Vector3(0, 0, half)], r), "missile")
+			_part(root, _cone(r, 0.25 * k, Vector3(0, 0, -half)), "seeker")
+			for j in 4:
+				var a := PI * 0.25 + j * PI * 0.5
+				var can := BoxMesh.new()
+				can.size = Vector3(0.006, 0.28 * k, 0.16 * k)
+				var ci := _part(root, can, "missile")
+				ci.position = Vector3(0, 0, -half + 0.45 * k)
+				ci.rotation = Vector3(0, 0, a)
+				var fin := BoxMesh.new()
+				fin.size = Vector3(0.006, 0.4 * k, 0.24 * k)
+				var fi := _part(root, fin, "missile")
+				fi.position = Vector3(0, 0, half - 0.14 * k)
+				fi.rotation = Vector3(0, 0, a)
+			var rail := BoxMesh.new()
+			rail.size = Vector3(0.05, 0.1, 1.2 * k)
+			var ra := _part(root, rail, "rocket")
+			ra.position = Vector3(0, r + 0.05, 0)
 		"tank":
 			var body := MB.new()
 			var ids := []

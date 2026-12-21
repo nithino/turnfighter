@@ -109,7 +109,9 @@ func _draw_tapes_and_warnings(vp: Vector2, centre: Vector2, fs: int) -> void:
 		_t(Vector2(rx, centre.y + vp.y * 0.235), "R %d" % int(Settings.alt_value(maxf(plane.agl, 0.0))), int(fs * 0.85))
 	_t(Vector2(lx, centre.y + vp.y * 0.2), "G %.1f" % plane.g_load, int(fs * 0.85))
 	_t(Vector2(lx, centre.y + vp.y * 0.235), "AOA %d°" % int(rad_to_deg(plane.aoa)), int(fs * 0.85))
-	_t(Vector2(lx, centre.y + vp.y * 0.27), "THR %d%%" % int(plane.throttle * 100.0), int(fs * 0.85))
+	_t(Vector2(lx, centre.y + vp.y * 0.27), "THR %d%%%s" % [int(plane.throttle * 100.0), "  AB" if plane.afterburner > 0.5 else ""], int(fs * 0.85))
+	if plane.is_jet() or plane.mach > 0.5:
+		_t(Vector2(lx, centre.y - vp.y * 0.245), "M %.2f" % plane.mach, int(fs * 0.85))
 
 	# Heading tape (top)
 	_heading_tape(Vector2(vp.x * 0.5, vp.y * 0.07), fs)
