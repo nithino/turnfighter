@@ -54,6 +54,32 @@ model needs.
 let the plane fly onto the deck at 400-700 ft/min; the hook catches a wire. If it doesn't,
 full power and climb away. Raise the hook (K) after stopping to free the wire.
 
+## Targets: ships, missile silos and bunkers (M1.2)
+
+Hold **Space** (gamepad RB, touch FIRE) to fire the guns. Planes fire from the gun
+positions in their spec (`"guns"` array); planes without one get two wing machine guns
+that meet 300 m ahead. Tracers, sparks, splashes and explosions are all particles.
+
+- **Warships** (`combat/ship.gd`): 2 destroyers (110 m, 90 hits) and 4 patrol boats
+  (34 m, 30 hits) circle the sea round the island. Their AA guns fire red tracers at
+  you (only a warning for now: your plane can't be damaged yet). Sunk ships burn, roll
+  over and sink; a new one appears after 2.5 minutes.
+- **Missile silos** (`combat/silo.gd`): 4 on the island. Armoured (bullets do 20%),
+  but every minute or so, when you are within 4.5 km, the hatch opens and a missile
+  launches into the sky. Shoot it while the hatch is open (double damage), or bomb it.
+- **Bunkers** (`combat/bunker.gd`): 3 to capture, one beside the north end of the
+  runway. Shoot the gun on the roof, then fly below 80 m inside the red ring for 12 s,
+  or land and stop inside it (4 s). The flag turns blue and the ring green.
+- Top-left: score, the nearest target with its distance and heading, capture progress.
+  Red diamonds mark targets, yellow "CAPTURE" marks a bunker ready to take.
+  **N** puts every target back.
+
+**Damage interface** (`damage.gd`, for bombs, rockets and missiles): anything in group
+`damageable` has `take_damage(amount, hit_pos, source, kind)`. Call
+`Damage.explode_at(get_tree(), pos, radius, damage, source)` for a blast, or
+`Damage.raycast(get_tree(), a, b)` for a hit test. New target types extend
+`combat/target.gd` (hit boxes, hit points, armour, marker, respawn).
+
 ## Controls
 
 | Action | Keyboard / mouse | Gamepad |
@@ -68,6 +94,8 @@ full power and climb away. Raise the hook (K) after stopping to free the wire.
 | Elevator trim | [ / ] | D-pad left / right |
 | Canopy | O | - |
 | Tailhook | K | X |
+| Fire guns | Space (hold) | RB |
+| Put all targets back | N | - |
 | Start on carrier / carrier approach | Y / J | - |
 | Look around | Hold right mouse + move | - |
 | Zoom / reset view | Wheel / middle click | - |
@@ -133,6 +161,16 @@ scripts/world.gd           terrain, sea, trees, clouds, airfield, rings; surface
 scripts/carrier.gd         moving aircraft carrier: deck, wires, island, wake
 scripts/wildlife.gd        bird flocks, gulls, fish schools (MultiMesh + shaders)
 scripts/ai_plane.gd        simple circling traffic
+scripts/damage.gd          Damage: shared blast / hit interface for all weapons
+scripts/fx.gd              Fx: explosions, sparks, splashes, burning wrecks, smoke trails
+scripts/combat/combat.gd   places targets, score and nearest-target display, FIRE button
+scripts/combat/target.gd   CombatTarget base: hit boxes, hit points, armour, respawn
+scripts/combat/bullets.gd  all bullets in one pool, tracers in one MultiMesh
+scripts/combat/guns.gd     player's guns (from the plane spec "guns" array)
+scripts/combat/aa_gun.gd   enemy AA gun that tracks the player and fires tracers
+scripts/combat/ship.gd     destroyers and patrol boats
+scripts/combat/silo.gd     missile silo with opening hatch and launches
+scripts/combat/bunker.gd   capturable bunker with roof gun and capture ring
 ```
 
 ## Automated tests
@@ -141,6 +179,13 @@ scripts/ai_plane.gd        simple circling traffic
 godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/flight_test.gd
 godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/landing_test.gd
 godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/carrier_test.gd
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/combat_test.gd
+```
+
+Screenshots of the targets (needs a renderer, not --headless):
+
+```
+godot --fixed-fps 120 --path . -- --test-script=res://tools/shots/combat_shots.gd
 ```
 
 ## Next steps (proposed order)
