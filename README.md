@@ -1,4 +1,4 @@
-# TurnFighter: M1 realistic flight (PC first)
+# TurnFighter: M1 realistic flight + carrier (PC first)
 
 Godot 4.8 (GDScript). Windows PC is the first target. Realistic flying for ages 10+,
 free planes, personal use. Multiplayer and more worlds come later; the code is split
@@ -31,6 +31,29 @@ model needs.
   (stall, pull up, gear, overspeed, flap speed, low fuel).
 - Landing rating on touchdown, auto-refuel when stopped with the throttle closed.
 
+## Sea, carrier and wildlife (M1.1)
+
+- **Open sea**: the island coast now slopes into the sea; the water reaches past the
+  horizon.
+- **Aircraft carrier** (`carrier.gd`): 285 m ship sailing a racetrack north of the island at
+  23 kt (long straight legs, slow turns). Flight deck with markings, 4 arresting wires,
+  lifts, catapult tracks, island with bridge and turning radar, wake, 2 parked planes.
+  The deck is a real moving surface: wheels grip it, parked planes ride with it, and
+  you get the ship's speed as wind over the deck.
+- **Tailhook** (K): drops from under the tail. Catch a wire and the plane stops in about
+  50-70 m; the wire number is shown (wire 3 is the target). Miss and you must go around
+  (bolter). Hitting the stern (ramp strike) or the island is a crash.
+- **Start on the deck** (Y) or **carrier approach** (J): lined up 1.8 km behind the ship
+  with gear, flaps and hook down.
+- **Birds** (`wildlife.gd`): 9 flocks wandering over the hills and gulls circling the
+  carrier, with flapping wings done in a shader. Flying through one gives "Bird strike!".
+- **Fish**: schools swimming in the shallow water round the coast; now and then one jumps.
+  Birds and fish are 2 draw calls in total.
+
+**Carrier landing tips:** no flare. Hold about 80 kt, aim a little past the stern and
+let the plane fly onto the deck at 400-700 ft/min; the hook catches a wire. If it doesn't,
+full power and climb away. Raise the hook (K) after stopping to free the wire.
+
 ## Controls
 
 | Action | Keyboard / mouse | Gamepad |
@@ -44,12 +67,14 @@ model needs.
 | Flaps down / up | F / V | D-pad down / up |
 | Elevator trim | [ / ] | D-pad left / right |
 | Canopy | O | - |
+| Tailhook | K | X |
+| Start on carrier / carrier approach | Y / J | - |
 | Look around | Hold right mouse + move | - |
 | Zoom / reset view | Wheel / middle click | - |
 | Camera view | C | Right stick click |
 | Restart on runway / in the air | R / T | Back / - |
 | Menu / pause | Esc / P | Start |
-| HUD / instruments / units / performance | H / I / U / F3 | - |
+| HUD / instruments / units / FPS / performance | H / I / U / F2 / F3 | - |
 
 **First flight:** you start on runway 36 with the brakes on. Tap B to release them, hold
 Shift for full throttle, keep straight with Q/E, pull back gently (S) at about 85 kt,
@@ -104,8 +129,37 @@ scripts/camera_rig.gd      chase / cockpit / orbit camera with right-mouse look
 scripts/gauge_panel.gd     analog instrument panel
 scripts/flight_hud.gd      head-up display and warnings
 scripts/hud.gd             UI: menu, help, messages, crash screen, performance overlay
-scripts/world.gd           terrain, water, trees, clouds, airfield, rings
+scripts/world.gd           terrain, sea, trees, clouds, airfield, rings; surface_height() incl. carrier deck
+scripts/carrier.gd         moving aircraft carrier: deck, wires, island, wake
+scripts/wildlife.gd        bird flocks, gulls, fish schools (MultiMesh + shaders)
 scripts/ai_plane.gd        simple circling traffic
+```
+
+## Performance (target 120+ FPS on PC)
+
+- **VSync is off by default**, so the frame rate is not capped at the monitor's refresh
+  rate. Menu: VSync on/off, FPS limit (60 / 120 / 144 / 165 / 240 / unlimited), shadow
+  quality (Off / Low / High), render scale. Settings are saved to `user://settings.cfg`.
+- **FPS counter** in the top-left corner (F2), green at 115+ FPS. F3 shows draw calls,
+  triangles and VRAM.
+- Static parts are merged at load (`static_merge.gd`): the carrier went from 290 nodes to 32,
+  the plane from 112 to 57, the airfield from about 60 to 9. Trees are split into 1 km
+  chunks so off-screen and far chunks are culled. The gauges draw their dials once and
+  redraw only the needles. Birds and fish write their MultiMesh buffers in one go and
+  skip anything far from the camera.
+- Measured with software rendering at 1600x900: draw calls fell from 850-950 to 350-415,
+  and triangles per frame from 590k to 270k (air) and from 340k to 190k (carrier).
+- For the Blender models: Godot builds LODs for imported `.glb` meshes on its own
+  (Import tab > Meshes > Generate LODs), so a high-poly plane gets cheaper at a distance
+  with no extra code. Keep the moving parts (gear, flaps, canopy, prop) as separate
+  objects in Blender, and join everything else.
+
+## Automated tests
+
+```
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/flight_test.gd
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/landing_test.gd
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/carrier_test.gd
 ```
 
 ## Next steps (proposed order)

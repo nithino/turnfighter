@@ -13,6 +13,7 @@ extends Node3D
 ## flaps, gear, canopy, rpm and wheel compression from it.
 
 const MB := preload("res://scripts/mesh_builder.gd")
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 @export var primary := Color(0.85, 0.12, 0.1)
 @export var secondary := Color(0.93, 0.93, 0.9)
@@ -29,6 +30,7 @@ var _prop_disc: MeshInstance3D
 var _surfaces := {}          ## name -> [pivot Node3D, axis Vector3]
 var _canopy_slide: Node3D
 var _pilot: Node3D
+var _hook: Node3D
 var _gear := []              ## per wheel: {pivot, slider, wheel, axis, travel}
 var _beacon: MeshInstance3D
 var _strobes: Array[MeshInstance3D] = []
@@ -163,6 +165,24 @@ func rebuild() -> void:
 	_build_propeller(seg)
 	_build_gear(seg)
 	_build_details(seg)
+	_build_hook(seg)
+	# Everything that never moves (body, wings, tail, exhausts...) becomes a few
+	# meshes, one per material. Moving parts stay separate nodes.
+	var keep: Array = [_canopy_slide, _pilot, _prop, _beacon, _hook]
+	keep.append_array(_strobes)
+	for k in _surfaces:
+		keep.append(_surfaces[k][0])
+	for g in _gear:
+		keep.append(g.pivot)
+	StaticMerge.merge(self, keep, true, false)
+	# Inside each moving part, merge what moves together.
+	for part in [_canopy_slide, _pilot, _prop_blades, _hook]:
+		if part:
+			StaticMerge.merge(part, [], true, false)
+	for g in _gear:
+		StaticMerge.merge(g.wheel, [], true, false)
+		StaticMerge.merge(g.slider, [g.wheel], true, false)
+		StaticMerge.merge(g.pivot, [g.slider], true, false)
 
 
 func _add(n: String, mesh: Mesh, parent: Node3D = null, mat_key := "") -> MeshInstance3D:
@@ -733,6 +753,17 @@ func _build_details(seg: int) -> void:
 	_beacon.position = Vector3(0, -0.88, 0.3)
 
 
+func _build_hook(seg: int) -> void:
+	# Tailhook: a rod hinged under the rear fuselage with a hook shoe at the end.
+	# Geometry matches aircraft.gd HOOK_PIVOT / HOOK_LEN.
+	var fr := maxi(seg / 5, 5)
+	_hook = _node("Tailhook", Vector3(0.0, -0.38, 3.6))
+	_add("HookRod", MB.tube(PackedVector3Array([Vector3(0, 0, -0.05), Vector3(0, 0, 1.9)]), 0.035, fr).commit(true), _hook, "dark")
+	_add("HookShoe", MB.tube(PackedVector3Array([Vector3(0, 0.02, 1.82), Vector3(0, -0.07, 2.0), Vector3(0, 0.0, 2.1)]), 0.05, fr).commit(true), _hook, "yellow" if _mats.has("yellow") else "trim")
+	_add("HookHinge", _sphere(0.06, fr * 2), _hook, "dark")
+	_hook.basis = Basis(Vector3.RIGHT, deg_to_rad(-8.0))
+
+
 # ---------------------------------------------------------------- animation
 
 func _physics_process(delta: float) -> void:
@@ -795,6 +826,10 @@ func _physics_process(delta: float) -> void:
 		if g.nose:
 			slider.basis = Basis(Vector3.UP, -steer * deg_to_rad(35.0))
 		(g.wheel as Node3D).basis = Basis(Vector3.RIGHT, -spin)
+	# Tailhook
+	if _hook:
+		var h: float = plane.hook if plane else 0.0
+		_hook.basis = Basis(Vector3.RIGHT, deg_to_rad(lerpf(-8.0, 53.0, smoothstep(0.0, 1.0, h))))
 	# Lights
 	if _beacon:
 		_beacon.visible = fmod(_time, 1.2) < 0.15

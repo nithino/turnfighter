@@ -31,7 +31,7 @@ func _ready() -> void:
 	# Moved every rendered frame from interpolated positions, so not interpolated itself.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	near = 0.05
-	far = 16000.0
+	far = 30000.0
 	fov = chase_fov
 
 
