@@ -28,6 +28,13 @@ var _flocks := []      ## {centre, vel, alt, offsets[], alive[]}
 var _gull_alive := []
 var _fish_mm: MultiMesh
 var _schools := []     ## {centre, radius, depth, speed, phase, jump_t, jump_i}
+var _bird_buf := PackedFloat32Array()   ## MultiMesh buffer: 12 transform + 4 custom floats per instance
+var _fish_buf := PackedFloat32Array()
+var _cam_pos := Vector3.ZERO
+
+const BIRD_VIEW := 1500.0   ## birds further than this are not updated (too small to see)
+const FISH_VIEW := 600.0
+const HIDDEN := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0, -500, 0))
 
 
 func _ready() -> void:
@@ -192,14 +199,17 @@ func _build_birds() -> void:
 			"speed": _rng.randf_range(11.0, 16.0), "offs": offs, "alive": alive})
 	for i in GULLS:
 		_gull_alive.append(true)
+	_bird_buf.resize(count * 16)
 	for i in count:
-		_bird_mm.set_instance_custom_data(i, Color(_rng.randf(), _rng.randf(), 0.0 if i < FLOCKS * BIRDS_PER_FLOCK else 0.85, 0.0))
+		var cd := Color(_rng.randf(), _rng.randf(), 0.0 if i < FLOCKS * BIRDS_PER_FLOCK else 0.85, 0.0)
+		_bird_mm.set_instance_custom_data(i, cd)
+		_bird_buf[i * 16 + 12] = cd.r; _bird_buf[i * 16 + 13] = cd.g; _bird_buf[i * 16 + 14] = cd.b; _bird_buf[i * 16 + 15] = cd.a
 
 
 func _update_birds(delta: float) -> void:
 	var idx := 0
 	var half: float = world.terrain_size * 0.42 if world else 3000.0
-	var hidden := Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -500, 0))
+	var hidden := HIDDEN
 	for fl in _flocks:
 		# Wander: slowly changing turn rate, steer back toward the island.
 		fl.turn = clampf(fl.turn + _rng.randf_range(-0.05, 0.05) * delta * 10.0, -0.12, 0.12)
@@ -213,23 +223,32 @@ func _update_birds(delta: float) -> void:
 		var ground: float = maxf(world.height_at(c.x, c.z), 0.0) if world else 0.0
 		c.y = lerpf(c.y if c.y > 0.0 else ground + fl.alt, ground + fl.alt, delta * 0.3)
 		fl.centre = c
+		if c.distance_squared_to(_cam_pos) > BIRD_VIEW * BIRD_VIEW:
+			if not fl.get("hidden", false):
+				for i in BIRDS_PER_FLOCK:
+					_put(false, idx + i, hidden)
+				fl.hidden = true
+			idx += BIRDS_PER_FLOCK
+			continue
+		fl.hidden = false
 		var basis := Basis.looking_at(dir, Vector3.UP).rotated(dir, -fl.turn * 3.0)
 		for i in BIRDS_PER_FLOCK:
 			if not fl.alive[i]:
-				_bird_mm.set_instance_transform(idx, hidden)
+				_put(false, idx, hidden)
 			else:
 				var o: Vector3 = fl.offs[i]
 				var bob := Vector3(0, sin(_time * 0.8 + i) * 0.6, 0)
 				var p := c + basis * o + bob
-				_bird_mm.set_instance_transform(idx, Transform3D(basis, p))
+				_put(false, idx, Transform3D(basis, p))
 				if _strike(p):
 					fl.alive[i] = false
 			idx += 1
 	# Gulls circle above the carrier's stern at different heights.
 	var carrier: Node3D = world.carrier if world else null
+	var gulls_far := carrier == null or carrier.global_position.distance_squared_to(_cam_pos) > BIRD_VIEW * BIRD_VIEW
 	for i in GULLS:
-		if carrier == null or not _gull_alive[i]:
-			_bird_mm.set_instance_transform(idx, hidden)
+		if gulls_far or not _gull_alive[i]:
+			_put(false, idx, hidden)
 		else:
 			var r := 35.0 + (i % 5) * 12.0
 			var a := _time * (0.25 + (i % 3) * 0.05) + i * 1.7
@@ -237,10 +256,27 @@ func _update_birds(delta: float) -> void:
 			var p := centre + Vector3(cos(a) * r, 45.0 + (i % 4) * 14.0 + sin(_time + i) * 3.0, sin(a) * r)
 			var tangent := Vector3(-sin(a), 0.0, cos(a))
 			var b := Basis.looking_at(tangent, Vector3.UP).rotated(tangent, 0.35)
-			_bird_mm.set_instance_transform(idx, Transform3D(b.scaled(Vector3.ONE * 0.85), p))
+			_put(false, idx, Transform3D(b.scaled(Vector3.ONE * 0.85), p))
 			if _strike(p):
 				_gull_alive[i] = false
 		idx += 1
+
+
+## Writes one instance transform into a MultiMesh buffer (much faster than
+## one set_instance_transform call per instance).
+## (Packed arrays are copied when passed to a function, so this writes to the
+## member arrays directly: fish = false -> birds.)
+func _put(fish: bool, i: int, t: Transform3D) -> void:
+	var o := i * 16
+	var b := t.basis
+	if fish:
+		_fish_buf[o] = b.x.x; _fish_buf[o + 1] = b.y.x; _fish_buf[o + 2] = b.z.x; _fish_buf[o + 3] = t.origin.x
+		_fish_buf[o + 4] = b.x.y; _fish_buf[o + 5] = b.y.y; _fish_buf[o + 6] = b.z.y; _fish_buf[o + 7] = t.origin.y
+		_fish_buf[o + 8] = b.x.z; _fish_buf[o + 9] = b.y.z; _fish_buf[o + 10] = b.z.z; _fish_buf[o + 11] = t.origin.z
+	else:
+		_bird_buf[o] = b.x.x; _bird_buf[o + 1] = b.y.x; _bird_buf[o + 2] = b.z.x; _bird_buf[o + 3] = t.origin.x
+		_bird_buf[o + 4] = b.x.y; _bird_buf[o + 5] = b.y.y; _bird_buf[o + 6] = b.z.y; _bird_buf[o + 7] = t.origin.y
+		_bird_buf[o + 8] = b.x.z; _bird_buf[o + 9] = b.y.z; _bird_buf[o + 10] = b.z.z; _bird_buf[o + 11] = t.origin.z
 
 
 func _strike(p: Vector3) -> bool:
@@ -269,15 +305,26 @@ func _build_fish() -> void:
 		_schools.append({"centre": Vector3(x, 0, z), "radius": _rng.randf_range(10.0, 22.0),
 			"depth": _rng.randf_range(0.8, 2.0), "speed": _rng.randf_range(0.15, 0.3) * (1.0 if _rng.randf() < 0.5 else -1.0),
 			"phase": _rng.randf() * TAU, "jump_t": _rng.randf_range(1.0, 8.0), "jump_i": 0})
+	_fish_buf.resize(_fish_mm.instance_count * 16)
 	for i in _fish_mm.instance_count:
-		_fish_mm.set_instance_custom_data(i, Color(_rng.randf(), 0, 0, 0))
+		var cd := Color(_rng.randf(), 0, 0, 0)
+		_fish_mm.set_instance_custom_data(i, cd)
+		_fish_buf[i * 16 + 12] = cd.r
 
 
 func _update_fish(delta: float) -> void:
 	var idx := 0
-	var hidden := Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0, -500, 0))
+	var hidden := HIDDEN
 	for s in _schools:
 		s.jump_t -= delta
+		if (s.centre as Vector3).distance_squared_to(_cam_pos) > FISH_VIEW * FISH_VIEW:
+			if not s.get("hidden", false):
+				for i in FISH_PER_SCHOOL:
+					_put(true, idx + i, hidden)
+				s.hidden = true
+			idx += FISH_PER_SCHOOL
+			continue
+		s.hidden = false
 		if s.jump_t < -1.4:
 			s.jump_t = _rng.randf_range(3.0, 10.0)
 			s.jump_i = _rng.randi_range(0, FISH_PER_SCHOOL - 1)
@@ -294,14 +341,19 @@ func _update_fish(delta: float) -> void:
 				p.y = -0.5 + sin(t * PI) * 2.6
 				var pitch := lerpf(0.9, -0.9, t)
 				b = Basis.looking_at(dir + Vector3.UP * pitch, Vector3.UP)
-			_fish_mm.set_instance_transform(idx, Transform3D(b, p) if i < FISH_PER_SCHOOL else hidden)
+			_put(true, idx, Transform3D(b, p) if i < FISH_PER_SCHOOL else hidden)
 			idx += 1
 	while idx < _fish_mm.instance_count:
-		_fish_mm.set_instance_transform(idx, hidden)
+		_put(true, idx, hidden)
 		idx += 1
 
 
 func _process(delta: float) -> void:
 	_time += delta
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		_cam_pos = cam.global_position
 	_update_birds(delta)
 	_update_fish(delta)
+	_bird_mm.buffer = _bird_buf
+	_fish_mm.buffer = _fish_buf

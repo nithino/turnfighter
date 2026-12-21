@@ -8,6 +8,7 @@ extends Node3D
 
 const MB := preload("res://scripts/mesh_builder.gd")
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 const DECK_Y := 18.0
 const DECK_HALF_W := 19.0
@@ -272,6 +273,9 @@ func _build() -> void:
 		m.position = Vector3(10.0, DECK_Y + 2.08, -100.0 + k * 16.0)
 		m.rotation_degrees = Vector3(0, -30, 0)
 		add_child(m)
+		m.set_physics_process(false)  # parked: nothing moves
+	# ~290 boxes and parts -> a handful of meshes (big draw-call saving).
+	StaticMerge.merge(self, [_radar])
 
 
 func _build_wake() -> void:
