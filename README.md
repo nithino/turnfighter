@@ -305,3 +305,19 @@ MiG-21bis, F-4E Phantom II, F-14A Tomcat, F-16C, Su-27, Jaguar IS. Jet engines (
 | Jaguar IS | 1650 / 1699 |
 
 Climb rates are 50-90% of the published figures (those are light-weight maximums); the spec test reports them but does not fail on them.
+
+## Windows installer
+
+Free NSIS 3 script in `installer/turnfighter.nsi`. Per-user install (no admin prompt) to
+`%LOCALAPPDATA%\Programs\TurnFighter`, Start Menu + optional desktop shortcut, uninstaller
+in Settings > Apps. Saved settings in `%APPDATA%\Godot\app_userdata\TurnFighter` are kept.
+
+```
+godot --headless --export-release Windows builds/windows/TurnFighter.exe
+makensis -DVERSION=0.5.0 -DEXE=../builds/windows/TurnFighter.exe \
+  -DOUTFILE=../builds/TurnFighter-Setup-0.5.0.exe installer/turnfighter.nsi
+```
+
+`makensis` runs on Linux (`apt install nsis`), macOS (`brew install makensis`) or Windows.
+The installer is unsigned, so Windows SmartScreen shows "Windows protected your PC":
+click "More info" then "Run anyway".
