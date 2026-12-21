@@ -273,7 +273,7 @@ func _on_detail_changed() -> void:
 	model_tris = model.triangle_count()
 	for t in traffic_root.get_children():
 		var m = t.get_child(0)
-		m.segments = Settings.detail_segments()
+		m.segments = mini(Settings.detail_segments(), 32)
 		m.rebuild()
 
 
@@ -287,7 +287,7 @@ func add_traffic(n: int) -> void:
 		ai.speed = rng.randf_range(70, 100)
 		ai.angle = rng.randf() * TAU
 		var m := AircraftModel.new()
-		m.segments = Settings.detail_segments()
+		m.segments = mini(Settings.detail_segments(), 32)
 		m.idle_gear = 0.0
 		var pal: Array = PAINTS[rng.randi() % PAINTS.size()]
 		m.primary = pal[0]

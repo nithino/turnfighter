@@ -82,6 +82,7 @@ var _fpsshow_btn: Button
 var _fps_label: Label
 var _fps_timer := 0.0
 var _fps_smooth := 60.0
+var _panel_wanted := true    ## user's I-key choice; the strip also hides in cockpit view (3D panel)
 
 
 func _ready() -> void:
@@ -283,7 +284,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_hud"):
 		_hud.visible = not _hud.visible
 	elif event.is_action_pressed("toggle_panel"):
-		_panel.visible = not _panel.visible
+		_panel_wanted = not _panel_wanted
 	elif event.is_action_pressed("toggle_perf"):
 		_perf.visible = not _perf.visible
 	elif event.is_action_pressed("toggle_fps"):
@@ -308,6 +309,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if _panel and main and main.camera:
+		_panel.visible = _panel_wanted and main.camera.mode != 1  # 1 = cockpit view
 	if _touch_root.visible:
 		main.input.touch_roll = _stick.value.x
 		main.input.touch_pitch = _stick.value.y
