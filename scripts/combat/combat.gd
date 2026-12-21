@@ -239,7 +239,7 @@ func _build_ui() -> void:
 	box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	box.offset_left = 12
 	box.offset_right = 400
-	box.offset_top = 8
+	box.offset_top = 34   # below the FPS counter (F2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(box)
 	_score = Label.new()

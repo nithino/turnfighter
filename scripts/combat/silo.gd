@@ -7,6 +7,7 @@ extends CombatTarget
 ## full damage (Damage.explode_at).
 
 const LAUNCH_RANGE := 4500.0
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 var focus: Node3D
 var _doors: Array[Node3D] = []
@@ -203,3 +204,7 @@ func _build() -> void:
 		var sgn := -1.0 if side < 2 else 1.0
 		var pos := Vector3(0, 1.6, sgn * 12.5) if horiz else Vector3(sgn * 12.5, 1.6, 0)
 		box("FenceRail", Vector3(25.0, 0.08, 0.08) if horiz else Vector3(0.08, 0.08, 25.0), pos, steel)
+	# ~50 static boxes -> a few meshes (draw calls). Moving parts are kept.
+	var keep: Array = [_missile, _hatch_light]
+	keep.append_array(_doors)
+	StaticMerge.merge(self, keep)

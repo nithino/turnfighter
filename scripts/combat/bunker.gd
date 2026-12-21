@@ -12,6 +12,7 @@ signal message(text: String)
 
 const CombatTargetScript := preload("res://scripts/combat/target.gd")
 const AAGun := preload("res://scripts/combat/aa_gun.gd")
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 const RADIUS := 250.0
 const LOW_AGL := 80.0
@@ -182,6 +183,7 @@ func _build() -> void:
 	# Flag.
 	_add_box(Vector3(0.18, 9.0, 0.18), Vector3(5.0, 8.5, -3.0), pole)
 	_flag = _add_box(Vector3(0.06, 1.8, 3.0), Vector3(5.0, 12.0, -1.4), _flag_mat)
+	StaticMerge.merge(self, [_flag], true, false)
 	_build_ring()
 
 

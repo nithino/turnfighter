@@ -7,6 +7,7 @@ extends CombatTarget
 
 const MB := preload("res://scripts/mesh_builder.gd")
 const AAGun := preload("res://scripts/combat/aa_gun.gd")
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 @export var ship_class := "destroyer"
 @export var centre := Vector3.ZERO
@@ -191,6 +192,7 @@ func _build() -> void:
 		g.range_m = 1500.0 if ship_class == "destroyer" else 1000.0
 		_aa.append(g)
 
+	StaticMerge.merge(self, _aa)
 	_wake = _make_wake()
 	add_child(_wake)
 
