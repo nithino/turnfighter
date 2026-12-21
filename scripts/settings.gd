@@ -114,6 +114,8 @@ func _register_inputs() -> void:
 	_add_action("flaps_up", [KEY_V], null, JOY_BUTTON_DPAD_UP)
 	_add_action("canopy", [KEY_O], null)
 	_add_action("hook", [KEY_K], null, JOY_BUTTON_X)
+	_add_action("fire_guns", [KEY_SPACE], null, JOY_BUTTON_RIGHT_SHOULDER)
+	_add_action("reset_targets", [KEY_N], null)
 	_add_action("reset_carrier", [KEY_Y], null)
 	_add_action("reset_approach", [KEY_J], null)
 	_add_action("trim_up", [KEY_BRACKETRIGHT], null, JOY_BUTTON_DPAD_RIGHT)

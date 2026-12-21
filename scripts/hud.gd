@@ -19,6 +19,13 @@ const HELP := """FLYING
   O                          open / close canopy
   K                          tailhook down / up (carrier landings)
 
+COMBAT
+  Space (hold)               fire guns (gamepad RB, touch FIRE)
+  Ships: shoot them until they sink. Silos: armoured, so shoot
+  them while the hatch is open (or bomb them). Bunkers: shoot the
+  gun on the roof, then fly low inside the red ring (or land in
+  it) to capture. N puts all targets back.
+
 VIEW
   Right mouse + move         look around the plane
   Mouse wheel                zoom      Middle click: reset view
@@ -293,6 +300,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		main.spawn_carrier()
 	elif event.is_action_pressed("reset_approach"):
 		main.spawn_carrier_approach()
+	elif event.is_action_pressed("reset_targets") and main.combat:
+		main.combat.reset_targets()
+		flash("All targets are back")
 	if event is InputEventScreenTouch and not _touch_root.visible:
 		_touch_root.visible = true
 

@@ -12,6 +12,7 @@ const CameraRig := preload("res://scripts/camera_rig.gd")
 const AIPlane := preload("res://scripts/ai_plane.gd")
 const World := preload("res://scripts/world.gd")
 const Hud := preload("res://scripts/hud.gd")
+const Combat := preload("res://scripts/combat/combat.gd")
 
 var world
 var plane      ## aircraft.gd (flight model)
@@ -19,6 +20,7 @@ var model      ## aircraft_model.gd (visuals)
 var input      ## player_input.gd
 var camera     ## camera_rig.gd
 var hud
+var combat     ## combat/combat.gd: guns, bullets, ships, silos, bunkers
 var traffic_root: Node3D
 var model_tris := 0
 var _smoke: CPUParticles3D
@@ -69,6 +71,13 @@ func _ready() -> void:
 	hud.main = self
 	add_child(hud)
 	input.message.connect(hud.flash)
+
+	combat = Combat.new()
+	combat.name = "Combat"
+	combat.world = world
+	combat.plane = plane
+	combat.hud = hud
+	add_child(combat)
 
 	_smoke = _make_smoke()
 	add_child(_smoke)
