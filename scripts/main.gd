@@ -75,10 +75,14 @@ func _ready() -> void:
 
 	plane.crashed.connect(_on_crashed)
 	plane.touched_down.connect(_on_touchdown)
+	plane.hook_caught.connect(_on_hook_caught)
+	world.wildlife.plane = plane
+	world.wildlife.bird_strike.connect(_on_bird_strike)
 	Settings.detail_changed.connect(_on_detail_changed)
 	get_viewport().scaling_3d_scale = Settings.render_scale
 
 	var start_air := false
+	var start_mode := ""
 	# Command-line options, e.g.:  -- --detail=2 --traffic=10 --scale=0.7 --air
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--detail="):
@@ -91,13 +95,21 @@ func _ready() -> void:
 			get_viewport().scaling_3d_scale = Settings.render_scale
 		elif arg == "--air":
 			start_air = true
+		elif arg == "--carrier":
+			start_mode = "carrier"
+		elif arg == "--approach":
+			start_mode = "approach"
 		elif arg.begins_with("--test-script="):
 			# Developer hook: attach a script (e.g. an automated flight test) as a child node.
 			var test_node := Node.new()
 			test_node.set_script(load(arg.get_slice("=", 1)))
 			test_node.set("main", self)
 			add_child.call_deferred(test_node)
-	if start_air:
+	if start_mode == "carrier":
+		spawn_carrier()
+	elif start_mode == "approach":
+		spawn_carrier_approach()
+	elif start_air:
 		spawn_air()
 	else:
 		spawn_runway()
@@ -122,6 +134,46 @@ func spawn_air() -> void:
 	hud.flash("In the air, heading for runway 36")
 
 
+## On the carrier deck near the stern, facing the bow, brakes on.
+func spawn_carrier() -> void:
+	_smoke.emitting = false
+	hud.hide_crash()
+	var c = world.carrier
+	c.start_straight_leg()
+	var t: Transform3D = c.deck_spawn()
+	var fwd := -t.basis.z
+	plane.spawn_on_ground(t.origin, rad_to_deg(atan2(fwd.x, -fwd.z)))
+	plane.velocity = c.point_velocity(plane.global_position)
+	_after_spawn()
+	hud.flash("On the carrier. Full throttle with brakes on, then release B")
+
+
+## Lined up behind the carrier, gear, flaps and hook down, on a 3.5° glide path.
+func spawn_carrier_approach() -> void:
+	_smoke.emitting = false
+	hud.hide_crash()
+	var c = world.carrier
+	c.start_straight_leg()
+	var fwd: Vector3 = -c.global_basis.z
+	var touch: Vector3 = c.global_transform * Vector3(0, c.DECK_Y, 100.0)
+	# The ship moves while we fly in: aim at where the wires will be.
+	var speed := 44.0
+	var dist := 1800.0
+	var start := touch - fwd * dist + Vector3.UP * (dist * tan(deg_to_rad(3.5)))
+	start.y = maxf(start.y, touch.y + 40.0)
+	plane.spawn_in_air(start, rad_to_deg(atan2(fwd.x, -fwd.z)), speed)
+	plane.gear = 1.0
+	plane.gear_cmd_down = true
+	plane.flap_notch = plane.spec.flap_notches.size() - 1
+	plane.flaps = 1.0
+	plane.hook = 1.0
+	plane.hook_cmd_down = true
+	plane.throttle = 0.45
+	plane.power = 0.45
+	_after_spawn()
+	hud.flash("Carrier approach: gear, flaps and hook down. Aim for the wires, no flare")
+
+
 func _after_spawn() -> void:
 	plane.reset_physics_interpolation()
 	camera.snap()
@@ -137,12 +189,13 @@ func _physics_process(delta: float) -> void:
 	if world.check_rings(plane.global_position):
 		hud.flash("Ring %d / %d!" % [world.rings_passed(), world.ring_count])
 	# Refuel when stopped on the ground with the throttle closed.
-	if plane.on_ground and plane.airspeed < 0.5 and plane.throttle < 0.05 and plane.fuel < plane.spec.fuel_max:
+	var ground_speed: float = (plane.velocity - world.surface_velocity(plane.global_position)).length()
+	if plane.on_ground and ground_speed < 0.5 and plane.throttle < 0.05 and plane.fuel < plane.spec.fuel_max:
 		plane.fuel = minf(plane.fuel + 15.0 * delta, plane.spec.fuel_max)
 		if not _refuel_msg:
 			hud.flash("Refuelling...")
 			_refuel_msg = true
-	elif plane.airspeed > 2.0:
+	elif ground_speed > 2.0:
 		_refuel_msg = false
 
 
@@ -159,7 +212,18 @@ func _on_touchdown(sink_rate: float) -> void:
 	var fpm := sink_rate * 196.85
 	var verdict := "Butter!" if fpm < 200.0 else ("Good landing" if fpm < 450.0 else ("Firm landing" if fpm < 700.0 else "Hard landing!"))
 	var where := "" if world.on_runway(plane.global_position.x, plane.global_position.z) else "  (off the runway)"
+	if plane.on_carrier:
+		where = "  on the carrier" + ("" if plane.hooked else (", no wire: full power!" if plane.hook > 0.9 else ", hook is UP!"))
 	hud.flash("Touchdown %d %s - %s%s" % [int(Settings.vs_value(sink_rate)), Settings.vs_unit(), verdict, where])
+
+
+func _on_hook_caught(wire: int) -> void:
+	var grade := "OK pass, the target wire!" if wire == 3 else ("good" if wire == 2 else "fair")
+	hud.flash("Trapped! Wire %d - %s" % [wire, grade])
+
+
+func _on_bird_strike() -> void:
+	hud.flash("Bird strike!")
 
 
 func _make_smoke() -> CPUParticles3D:

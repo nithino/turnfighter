@@ -14,6 +14,7 @@ extends Node3D
 
 signal crashed(reason: String)
 signal touched_down(sink_rate: float)
+signal hook_caught(wire: int)
 
 const G := 9.81
 const AircraftData := preload("res://scripts/aircraft_data.gd")
@@ -32,12 +33,15 @@ var trim := 0.0              ## -1..1 elevator trim
 var flap_notch := 0
 var gear_cmd_down := true
 var canopy_cmd_open := false
+var hook_cmd_down := false   ## tailhook lever
 var auto_rudder := true      ## assist: rudder cancels sideslip
 
 # ---- systems
 var flaps := 0.0             ## 0..1 actual position
 var gear := 1.0              ## 0 = up, 1 = down
 var canopy := 0.0            ## 0 = closed, 1 = open
+var hook := 0.0              ## 0 = stowed, 1 = down
+var hooked := 0              ## arresting wire caught (1-4), 0 = none
 var power := 0.0             ## 0..1 engine output (lags the lever)
 var rpm := 0.0
 var fuel := 0.0
@@ -71,6 +75,13 @@ var _elev_eff := 0.0
 var _rud_eff := 0.0
 var _ail_eff := 0.0
 var _rng := RandomNumberGenerator.new()
+var _hook_prev := Vector3.ZERO
+var on_carrier := false      ## wheels on a carrier deck
+
+const HOOK_PIVOT := Vector3(0.0, -0.38, 3.6)
+const HOOK_LEN := 2.0
+const HOOK_UP_DEG := -8.0      ## stowed: tucked up under the tail
+const HOOK_DOWN_DEG := 53.0    ## down: tip just touches the deck in a level attitude
 
 
 func _ready() -> void:
@@ -120,6 +131,10 @@ func _reset_common() -> void:
 	engine_running = true
 	canopy = 0.0
 	canopy_cmd_open = false
+	hook = 0.0
+	hook_cmd_down = false
+	hooked = 0
+	on_carrier = false
 	trim = 0.0
 	in_pitch = 0.0
 	in_roll = 0.0
@@ -146,6 +161,9 @@ func _update_systems(dt: float) -> void:
 	flaps = move_toward(flaps, flap_target, dt / 4.0)
 	gear = move_toward(gear, 1.0 if gear_cmd_down else 0.0, dt / spec.gear_time)
 	canopy = move_toward(canopy, 1.0 if canopy_cmd_open else 0.0, dt / 2.5)
+	hook = move_toward(hook, 1.0 if hook_cmd_down else 0.0, dt / 1.5)
+	if hooked and not hook_cmd_down:
+		hooked = 0  # raising the hook drops the wire
 
 	if fuel <= 0.0:
 		fuel = 0.0
@@ -271,6 +289,7 @@ func _step(dt: float) -> void:
 	# --- landing gear
 	var torque := Vector3.ZERO  # world space
 	on_ground = false
+	on_carrier = false
 	if gear > 0.98 and world:
 		var wheels: Array = spec.wheels
 		for i in wheels.size():
@@ -282,6 +301,9 @@ func _step(dt: float) -> void:
 	else:
 		for i in 3:
 			wheel_compression[i] = 0.0
+
+	# --- tailhook and arresting wire
+	force += _hook_force(b, m, thrust)
 
 	# --- integrate
 	velocity += force / m * dt
@@ -308,7 +330,7 @@ func _step(dt: float) -> void:
 func _wheel_force(w: Dictionary, i: int, b: Basis, dt: float) -> Array:
 	var travel: float = spec.suspension_travel
 	var centre := global_position + b * (w.pos as Vector3)
-	var ground := _ground_height(centre.x, centre.z)
+	var ground := _surface(centre)
 	var bottom: float = centre.y - w.radius
 	var pen := ground - bottom
 	if pen <= 0.0:
@@ -316,9 +338,14 @@ func _wheel_force(w: Dictionary, i: int, b: Basis, dt: float) -> Array:
 		return []
 	on_ground = true
 	var contact := Vector3(centre.x, ground, centre.z)
-	var pv := velocity + b * omega.cross(b.transposed() * (contact - global_position))
+	# Point velocity relative to the surface (a carrier deck moves).
+	var deck_v: Vector3 = world.surface_velocity(contact) if world.has_method("surface_velocity") else Vector3.ZERO
+	if deck_v != Vector3.ZERO:
+		on_carrier = true
+	var pv := velocity - deck_v + b * omega.cross(b.transposed() * (contact - global_position))
 	if pen > travel + 0.12:
-		_crash("Landing gear collapsed")
+		var over_deck := ground > maxf(world.height_at(centre.x, centre.z), 0.0) + 1.0
+		_crash("Hit the back of the carrier (ramp strike)" if over_deck and pen > 1.5 else "Landing gear collapsed")
 		return []
 	wheel_compression[i] = clampf(pen / travel, 0.0, 1.0)
 	var n := maxf(spec.suspension_k * pen - spec.suspension_c * pv.y, 0.0)
@@ -328,7 +355,7 @@ func _wheel_force(w: Dictionary, i: int, b: Basis, dt: float) -> Array:
 	# Wheel rolling direction (nose wheel steers with the rudder, less when fast).
 	var fwd := -b.z
 	if w.steer:
-		var steer_amt: float = deg_to_rad(spec.max_steer_deg) * clampf(1.0 - velocity.length() / 40.0, 0.15, 1.0)
+		var steer_amt: float = deg_to_rad(spec.max_steer_deg) * clampf(1.0 - (velocity - deck_v).length() / 40.0, 0.15, 1.0)
 		fwd = fwd.rotated(b.y, -in_yaw * steer_amt)
 	fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
 	var lat := Vector3.UP.cross(fwd).normalized()
@@ -348,23 +375,73 @@ func _ground_height(x: float, z: float) -> float:
 	return maxf(world.height_at(x, z), 0.0) if world else 0.0
 
 
+## Height of whatever is under p: terrain, sea, or a carrier deck.
+func _surface(p: Vector3) -> float:
+	if world and world.has_method("surface_height"):
+		return world.surface_height(p)
+	return _ground_height(p.x, p.z)
+
+
+## World position of the tailhook tip.
+func hook_tip() -> Vector3:
+	var a := deg_to_rad(lerpf(HOOK_UP_DEG, HOOK_DOWN_DEG, hook))
+	var local := HOOK_PIVOT + Vector3(0.0, -sin(a), cos(a)) * HOOK_LEN
+	return global_position + global_basis * local
+
+
+func _hook_force(b: Basis, m: float, thrust: float) -> Vector3:
+	var tip := hook_tip()
+	var carrier = world.get("carrier") if world else null
+	if carrier == null or hook < 0.95:
+		_hook_prev = tip
+		return Vector3.ZERO
+	if hooked == 0:
+		var w: int = carrier.wire_caught(_hook_prev, tip)
+		_hook_prev = tip
+		if w > 0:
+			hooked = w
+			hook_caught.emit(w)
+		else:
+			return Vector3.ZERO
+	# The wire pays out against hydraulic brakes: strong pull opposite the
+	# motion over the deck, enough to stop the plane in roughly 40-60 m.
+	var rel: Vector3 = velocity - carrier.point_velocity(global_position)
+	rel.y = 0.0
+	var v := rel.length()
+	if v < 0.5:
+		return -rel * m * 2.0  # holding: the wire keeps the plane from rolling
+	var decel := clampf(v * v / (2.0 * 45.0), 6.0, 32.0)
+	var pull := decel * m + maxf(thrust, 0.0)
+	return -rel / v * pull
+
+
 func _check_crash() -> void:
 	if not world:
 		return
 	var b := global_basis
 	var gear_up := gear < 0.98
+	var carrier = world.get("carrier")
 	for p in spec.crash_points:
 		var wp := global_position + b * (p as Vector3)
+		if carrier and carrier.hits_island(wp):
+			_crash("Hit the carrier's island")
+			return
+		var surf := _surface(wp)
 		var h: float = world.height_at(wp.x, wp.z)
-		if wp.y < maxf(h, 0.0):
-			if h < 0.0:
+		if wp.y < surf:
+			if surf > maxf(h, 0.0) + 1.0:
+				if gear_up and b.y.y > 0.9 and (velocity - carrier.point_velocity(wp)).length() < 40.0:
+					_crash("Belly landing on the carrier: the gear was up")
+				else:
+					_crash("Crashed into the carrier")
+			elif h < 0.0:
 				_crash("Ditched in the water")
 			elif gear_up and velocity.length() < 40.0 and b.y.y > 0.9:
 				_crash("Belly landing: the gear was up")
 			else:
 				_crash("Crashed into the ground")
 			return
-	if global_position.y < 0.5 and _ground_height(global_position.x, global_position.z) <= 0.01:
+	if global_position.y < 0.5 and _surface(global_position) <= 0.01:
 		_crash("Ditched in the water")
 
 
@@ -384,7 +461,7 @@ func _update_readouts(delta: float) -> void:
 	airspeed = velocity.length()
 	ias = airspeed * sqrt(_air_density(global_position.y) / 1.225)
 	altitude = global_position.y
-	agl = global_position.y - _ground_height(global_position.x, global_position.z) - 2.08
+	agl = global_position.y - _surface(global_position) - 2.08
 	vspeed = velocity.y
 	var fwd := -b.z
 	heading = fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)
@@ -413,7 +490,7 @@ func surface_inputs() -> Vector3:
 func get_state() -> Dictionary:
 	return {
 		"p": global_position, "r": global_basis.get_rotation_quaternion(), "v": velocity,
-		"c": Vector3(_ail_eff, _elev_eff, _rud_eff), "f": flaps, "g": gear, "k": canopy, "rpm": rpm,
+		"c": Vector3(_ail_eff, _elev_eff, _rud_eff), "f": flaps, "g": gear, "k": canopy, "rpm": rpm, "h": hook,
 	}
 
 
@@ -429,3 +506,4 @@ func apply_state(s: Dictionary) -> void:
 	gear = s.g
 	canopy = s.k
 	rpm = s.rpm
+	hook = s.get("h", 0.0)

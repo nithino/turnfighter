@@ -17,6 +17,7 @@ const HELP := """FLYING
   F / V                      flaps down / up (4 positions)
   [ / ]                      elevator trim
   O                          open / close canopy
+  K                          tailhook down / up (carrier landings)
 
 VIEW
   Right mouse + move         look around the plane
@@ -25,6 +26,7 @@ VIEW
 
 OTHER
   R  restart on the runway   T  start in the air
+  Y  start on the carrier     J  carrier landing approach
   H  hide HUD   I  hide instruments   U  knots-feet / km/h-metres
   P  pause   F3  performance   Esc  menu
 
@@ -34,7 +36,15 @@ FIRST FLIGHT
   3. At about 85 kt / 160 km/h pull back gently (S).
   4. Climb, then press G for gear up and V to raise flaps.
   Landing: slow to ~110 kt, gear down (G), full flaps (F x3),
-  aim for the runway at ~85 kt, gently raise the nose just before touchdown."""
+  aim for the runway at ~85 kt, gently raise the nose just before touchdown.
+
+CARRIER
+  The carrier sails north of the island (follow the heading on the HUD
+  marker, or press J to start lined up behind it).
+  Take off: full throttle with brakes on, then release B. Pull up at the bow.
+  Land: gear down, full flaps, hook down (K). Fly ~80 kt, aim for the
+  wires near the back of the deck, and do NOT flare. If the hook misses,
+  add full power and go around. Raise the hook (K) to free the wire."""
 
 var main  ## main.gd
 
@@ -141,6 +151,8 @@ func _build_menu() -> void:
 	_btn("Resume", func(): toggle_menu())
 	_btn("Restart on runway (R)", func(): toggle_menu(); main.spawn_runway())
 	_btn("Start in the air (T)", func(): toggle_menu(); main.spawn_air())
+	_btn("Start on the carrier (Y)", func(): toggle_menu(); main.spawn_carrier())
+	_btn("Carrier landing approach (J)", func(): toggle_menu(); main.spawn_carrier_approach())
 	_btn("Controls and help", func(): _help.visible = not _help.visible)
 	_units_btn = _btn("", func(): Settings.metric_units = not Settings.metric_units; _refresh_menu())
 	_rudder_btn = _btn("", func(): Settings.auto_rudder = not Settings.auto_rudder; _refresh_menu())
@@ -226,7 +238,7 @@ func flash(text: String) -> void:
 
 
 func show_crash(reason: String) -> void:
-	_crash.text = "%s\n\nR: restart on the runway     T: start in the air" % reason
+	_crash.text = "%s\n\nR: runway     T: in the air     Y: carrier deck     J: carrier approach" % reason
 	_crash.visible = true
 
 
@@ -257,6 +269,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		main.spawn_runway()
 	elif event.is_action_pressed("reset_air"):
 		main.spawn_air()
+	elif event.is_action_pressed("reset_carrier"):
+		main.spawn_carrier()
+	elif event.is_action_pressed("reset_approach"):
+		main.spawn_carrier_approach()
 	if event is InputEventScreenTouch and not _touch_root.visible:
 		_touch_root.visible = true
 

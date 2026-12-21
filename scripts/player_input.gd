@@ -48,6 +48,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("flaps_up"):
 		plane.set_flap_notch(plane.flap_notch - 1)
 		message.emit("Flaps %d°" % int(plane.spec.flap_notches[plane.flap_notch] * plane.spec.flap_max_deg))
+	elif event.is_action_pressed("hook"):
+		plane.hook_cmd_down = not plane.hook_cmd_down
+		message.emit("Tailhook " + ("down" if plane.hook_cmd_down else "up"))
 	elif event.is_action_pressed("canopy"):
 		plane.canopy_cmd_open = not plane.canopy_cmd_open
 		message.emit("Canopy " + ("opening" if plane.canopy_cmd_open else "closing"))

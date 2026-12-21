@@ -14,6 +14,13 @@ extends Node3D
 
 var noise := FastNoiseLite.new()
 var rings: Array[Node3D] = []
+var carrier: Node3D               ## carrier.gd, null when disabled
+var wildlife: Node3D              ## wildlife.gd
+
+const Carrier := preload("res://scripts/carrier.gd")
+const Wildlife := preload("res://scripts/wildlife.gd")
+const SEA_START := 3300.0          ## island coast begins to drop into the sea here
+const SEA_FLOOR := -40.0
 
 const WATER_LEVEL := 0.0
 const FIELD_ELEVATION := 10.0
@@ -31,6 +38,13 @@ func _ready() -> void:
 	_build_clouds()
 	_build_rings()
 	_build_airfield()
+	carrier = Carrier.new()
+	carrier.name = "Carrier"
+	add_child(carrier)
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	wildlife.world = self
+	add_child(wildlife)
 
 
 ## Terrain height at world x/z. Used by trees and by the plane for crash checks.
@@ -42,7 +56,26 @@ func height_at(x: float, z: float) -> float:
 	var flat := clampf(field / 500.0, 0.0, 1.0)
 	h = lerpf(FIELD_ELEVATION, h, flat)
 	var low := clampf(corridor / 700.0, 0.0, 1.0)
-	return lerpf(minf(h, FIELD_ELEVATION + 15.0), h, low)
+	h = lerpf(minf(h, FIELD_ELEVATION + 15.0), h, low)
+	# The island ends in open sea: the land slopes under water near the edge.
+	var edge := maxf(absf(x), absf(z))
+	var sea := smoothstep(SEA_START, terrain_size * 0.5 - 50.0, edge)
+	return lerpf(h, SEA_FLOOR, sea)
+
+
+## Height of the surface under p: terrain, sea level, or a carrier deck.
+func surface_height(p: Vector3) -> float:
+	var h := maxf(height_at(p.x, p.z), WATER_LEVEL)
+	if carrier:
+		h = maxf(h, carrier.deck_height(p))
+	return h
+
+
+## Velocity of the surface under p (non-zero only on a moving carrier deck).
+func surface_velocity(p: Vector3) -> Vector3:
+	if carrier and carrier.on_deck_footprint(p):
+		return carrier.point_velocity(p)
+	return Vector3.ZERO
 
 
 ## True when x/z is on the paved runway.
@@ -147,7 +180,7 @@ func _tv(x: float, z: float) -> Vector3:
 
 func _build_water() -> void:
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(terrain_size * 3.0, terrain_size * 3.0)
+	pm.size = Vector2(terrain_size * 6.0, terrain_size * 6.0)
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
 	var m := _flat_mat(Color(0.2, 0.5, 0.8, 0.85), 0.2)

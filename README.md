@@ -1,4 +1,4 @@
-# TurnFighter: M1 realistic flight (PC first)
+# TurnFighter: M1 realistic flight + carrier (PC first)
 
 Godot 4.8 (GDScript). Windows PC is the first target. Realistic flying for ages 10+,
 free planes, personal use. Multiplayer and more worlds come later; the code is split
@@ -31,6 +31,29 @@ model needs.
   (stall, pull up, gear, overspeed, flap speed, low fuel).
 - Landing rating on touchdown, auto-refuel when stopped with the throttle closed.
 
+## Sea, carrier and wildlife (M1.1)
+
+- **Open sea**: the island coast now slopes into the sea; the water reaches past the
+  horizon.
+- **Aircraft carrier** (`carrier.gd`): 285 m ship sailing a racetrack north of the island at
+  23 kt (long straight legs, slow turns). Flight deck with markings, 4 arresting wires,
+  lifts, catapult tracks, island with bridge and turning radar, wake, 2 parked planes.
+  The deck is a real moving surface: wheels grip it, parked planes ride with it, and
+  you get the ship's speed as wind over the deck.
+- **Tailhook** (K): drops from under the tail. Catch a wire and the plane stops in about
+  50-70 m; the wire number is shown (wire 3 is the target). Miss and you must go around
+  (bolter). Hitting the stern (ramp strike) or the island is a crash.
+- **Start on the deck** (Y) or **carrier approach** (J): lined up 1.8 km behind the ship
+  with gear, flaps and hook down.
+- **Birds** (`wildlife.gd`): 9 flocks wandering over the hills and gulls circling the
+  carrier, with flapping wings done in a shader. Flying through one gives "Bird strike!".
+- **Fish**: schools swimming in the shallow water round the coast; now and then one jumps.
+  Birds and fish are 2 draw calls in total.
+
+**Carrier landing tips:** no flare. Hold about 80 kt, aim a little past the stern and
+let the plane fly onto the deck at 400-700 ft/min; the hook catches a wire. If it doesn't,
+full power and climb away. Raise the hook (K) after stopping to free the wire.
+
 ## Controls
 
 | Action | Keyboard / mouse | Gamepad |
@@ -44,6 +67,8 @@ model needs.
 | Flaps down / up | F / V | D-pad down / up |
 | Elevator trim | [ / ] | D-pad left / right |
 | Canopy | O | - |
+| Tailhook | K | X |
+| Start on carrier / carrier approach | Y / J | - |
 | Look around | Hold right mouse + move | - |
 | Zoom / reset view | Wheel / middle click | - |
 | Camera view | C | Right stick click |
@@ -104,8 +129,18 @@ scripts/camera_rig.gd      chase / cockpit / orbit camera with right-mouse look
 scripts/gauge_panel.gd     analog instrument panel
 scripts/flight_hud.gd      head-up display and warnings
 scripts/hud.gd             UI: menu, help, messages, crash screen, performance overlay
-scripts/world.gd           terrain, water, trees, clouds, airfield, rings
+scripts/world.gd           terrain, sea, trees, clouds, airfield, rings; surface_height() incl. carrier deck
+scripts/carrier.gd         moving aircraft carrier: deck, wires, island, wake
+scripts/wildlife.gd        bird flocks, gulls, fish schools (MultiMesh + shaders)
 scripts/ai_plane.gd        simple circling traffic
+```
+
+## Automated tests
+
+```
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/flight_test.gd
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/landing_test.gd
+godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/carrier_test.gd
 ```
 
 ## Next steps (proposed order)
