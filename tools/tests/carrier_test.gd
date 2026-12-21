@@ -77,7 +77,8 @@ func _tick():
 				# Tail-draggers are unstable on the ground: hold heading with rate damping, don't chase the centreline.
 				p.in_yaw = clampf(hdg_err * 0.3 + p.omega.y * 0.5, -1, 1)
 			else:
-				p.in_yaw = clampf(-l.x * 0.3 + hdg_err * 0.05, -1, 1)
+				var lat_v: float = main.world.carrier.global_basis.x.dot(p.velocity - main.world.surface_velocity(p.global_position))
+				p.in_yaw = clampf(-l.x * 0.15 - lat_v * 0.4 + hdg_err * 0.05, -1, 1)
 			p.in_roll = clampf(-p.bank_deg * 0.1 + p.omega.z * 0.3, -1, 1)  # hold wings level against torque
 			p.in_pitch = 0.0
 			if taildragger:
@@ -111,7 +112,7 @@ func _tick():
 			phase = "approach"
 			var target_y: float = c.DECK_Y + p.spec.agl_offset + maxf(dist, 0.0) * tan(deg_to_rad(3.5)) - 0.5
 			var closing: float = p.velocity.dot(fwd) - c.speed
-			var target_vs: float = clampf((target_y - l.y) * 0.25, -6, 3) - closing * tan(deg_to_rad(3.5))
+			var target_vs: float = clampf((target_y - l.y) * 0.5, -6, 3) - closing * tan(deg_to_rad(3.5))
 			if dist < 0: target_vs = -3.0
 			# Cascade: sink-rate error -> pitch attitude, then a damped pitch hold.
 			# Gains are in attitude terms so they suit any plane's pitch authority.

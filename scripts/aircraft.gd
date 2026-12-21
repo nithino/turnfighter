@@ -119,7 +119,10 @@ func mass() -> float:
 func approach_speed() -> float:
 	var cl_max: float = spec.get("cl_max", spec.cl0 + spec.cl_alpha * deg_to_rad(spec.stall_deg))
 	var flap_cl: float = spec.cl_flaps if spec.flap_notches.size() > 1 else 0.0
-	return 1.3 * sqrt(2.0 * mass() * 9.81 / (1.225 * spec.wing_area * (cl_max + flap_cl)))
+	# 1.3 x stall, but no slower than the lift at about 13 deg angle of attack:
+	# low-aspect deltas only reach their cl_max far beyond a sane approach attitude.
+	var cl_app := minf((cl_max + flap_cl) / 1.69, float(spec.cl0) + float(spec.cl_alpha) * deg_to_rad(13.0) + flap_cl)
+	return sqrt(2.0 * mass() * 9.81 / (1.225 * spec.wing_area * cl_app))
 
 
 # ---------------------------------------------------------------- spawn
@@ -192,6 +195,7 @@ func toggle_gear() -> bool:
 
 
 func _update_systems(dt: float) -> void:
+	flap_notch = clampi(flap_notch, 0, spec.flap_notches.size() - 1)  # after a plane switch
 	var flap_target: float = spec.flap_notches[flap_notch]
 	flaps = move_toward(flaps, flap_target, dt / 4.0)
 	gear = move_toward(gear, 1.0 if gear_cmd_down else 0.0, dt / spec.gear_time)
@@ -348,6 +352,10 @@ func _step(dt: float) -> void:
 	# low speed with the engine running (lets tail-draggers raise the tail and steer).
 	var qn_tail := maxf(qn, power * spec.prop_wash) if engine_running else qn
 	var q_dot: float = spec.pitch_power * _elev_eff * qn_tail - spec.pitch_stability * alpha * qn - spec.pitch_damping * vn * q_rate - 0.35 * flaps * qn
+	# Thrust vectoring: the nozzles add pitch authority, mostly at low speed
+	# where the tail runs out of air (F-22 style post-stall handling).
+	if spec.get("tvc_power", 0.0) > 0.0 and not on_ground:
+		q_dot += spec.tvc_power * clampf(in_pitch, -1.0, 1.0) * last_thrust / (m * G) * clampf(1.0 - qn, 0.0, 1.0)
 	var r_dot: float = spec.yaw_power * _rud_eff * qn_tail + spec.yaw_stability * beta * qn - spec.yaw_damping * vn * r_rate
 	# Propeller torque / P-factor: pulls left at high power and low speed.
 	r_dot -= spec.torque_yaw * power * clampf(1.0 - v / 60.0, 0.0, 1.0) * (1.0 if engine_running else 0.0)

@@ -305,3 +305,13 @@ MiG-21bis, F-4E Phantom II, F-14A Tomcat, F-16C, Su-27, Jaguar IS. Jet engines (
 | Jaguar IS | 1650 / 1699 |
 
 Climb rates are 50-90% of the published figures (those are light-weight maximums); the spec test reports them but does not fail on them.
+
+### Modern jets (v0.5.0)
+
+HAL Tejas Mk1, Dassault Rafale M, Eurofighter Typhoon, Boeing F/A-18E Super Hornet,
+Lockheed Martin F-22 Raptor and F-35C (`scripts/planes/modern.gd`). New shape keys:
+`canards` (all-moving foreplanes), tail `span: 0` for tailless deltas (ailerons
+animate as elevons) and nozzles `tvc: true` with handling `tvc_power` (F-22 thrust
+vectoring, strongest at low speed). Deltas use handling `cl_alpha` 3.4 for vortex
+lift. Carrier approaches start jets at 35% fuel. Known gap: the Rafale M approaches
+at about 165 kt (real: under 120 kt) because lift is linear with angle of attack.

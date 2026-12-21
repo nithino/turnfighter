@@ -25,6 +25,7 @@ const CATALOGS := [
 	preload("res://scripts/planes/ww1.gd"),
 	preload("res://scripts/planes/ww2.gd"),
 	preload("res://scripts/planes/cold_war.gd"),
+	preload("res://scripts/planes/modern.gd"),
 ]
 
 const Derive := preload("res://scripts/aircraft_derive.gd")
@@ -48,6 +49,7 @@ const DEFAULTS := {
 	"cd_wave": 0.0,
 	"mach_crit": 0.85,
 	"g_limit": 0.0,
+	"tvc_power": 0.0,
 }
 
 ## Hand-tuned planes (full specs).

@@ -9,11 +9,13 @@ extends "res://scripts/parametric_model.gd"
 var _flames: Array[Node3D] = []
 var _swing_pivots: Array[Node3D] = []
 var _swing_sweep := 0.0
+var _tvc: Array[Node3D] = []
 
 
 func _build_jet(seg: int) -> void:
 	_flames.clear()
 	_swing_pivots.clear()
+	_tvc.clear()
 	_mats["flame"] = _flame_mat(Color(1.0, 0.55, 0.2))
 	_mats["flame_core"] = _flame_mat(Color(0.55, 0.65, 1.0))
 	_mats["nozzle"] = _mat(Color(0.3, 0.29, 0.28), 0.45, 0.8)
@@ -25,6 +27,8 @@ func _build_jet(seg: int) -> void:
 		_make_swing(seg)
 	if _shape.has("lex"):
 		_build_lex(seg)
+	if _shape.has("canards"):
+		_build_canards(seg)
 	_build_tail_jet(seg)
 	_build_cockpit_p(seg)
 	_build_retract_gear_p(seg)
@@ -261,8 +265,16 @@ func _build_nozzles(seg: int) -> void:
 	var y: float = nz.y
 	var z: float = nz.get("z", _shape.fuselage.tail_z)
 	var n := maxi(seg / 2, 12)
+	var tvc: bool = nz.get("tvc", false)
 	for x in nz.x:
 		var px := float(x)
+		# Thrust-vectoring nozzles sit on a pivot that tilts with the elevator.
+		var par: Node3D = null
+		var base := Vector3(px, y, z)
+		if tvc:
+			par = _node("TvcNozzle", base)
+			_tvc.append(par)
+			base = Vector3.ZERO
 		var can := CylinderMesh.new()
 		can.top_radius = r
 		can.bottom_radius = r * 0.88
@@ -270,19 +282,22 @@ func _build_nozzles(seg: int) -> void:
 		can.radial_segments = n
 		can.cap_top = false
 		can.cap_bottom = false
-		var ci := _add("Nozzle", can, null, "nozzle")
-		ci.position = Vector3(px, y, z + 0.2)
+		var ci := _add("Nozzle", can, par, "nozzle")
+		ci.position = base + Vector3(0, 0, 0.2)
 		ci.rotation_degrees = Vector3(90, 0, 0)
 		var inner := CylinderMesh.new()
 		inner.top_radius = r * 0.85
 		inner.bottom_radius = r * 0.85
 		inner.height = 0.02
 		inner.radial_segments = n
-		var ii := _add("NozzleInner", inner, null, "dark")
-		ii.position = Vector3(px, y, z + 0.1)
+		var ii := _add("NozzleInner", inner, par, "dark")
+		ii.position = base + Vector3(0, 0, 0.1)
 		ii.rotation_degrees = Vector3(90, 0, 0)
 		# Afterburner flame: outer orange plume and a blue core, scaled by reheat.
-		var flame := _node("Afterburner", Vector3(px, y, z + 0.6))
+		var flame := _node("Afterburner", base + Vector3(0, 0, 0.6))
+		if par:
+			remove_child(flame)
+			par.add_child(flame)
 		var plume := CylinderMesh.new()
 		plume.top_radius = r * 0.8
 		plume.bottom_radius = r * 0.15
@@ -385,6 +400,28 @@ func _build_lex(seg: int) -> void:
 		_add("Lex", _airfoil_mesh(secs, 0.0, 1.0, 0.0, nprof, Vector3.UP).commit(true), null, "primary")
 
 
+## All-moving foreplanes (canards) ahead of the wing, hinged near mid-chord.
+func _build_canards(seg: int) -> void:
+	var cd: Dictionary = _shape.canards
+	var nprof := maxi(seg / 6, 4)
+	var steps := maxi(seg / 12, 2)
+	var cz: float = cd.z
+	var root_x: float = cd.get("root_x", float(_fus(cz + 0.5)[0]) * 0.85)
+	var half: float = cd.span * 0.5
+	var sweep := tan(deg_to_rad(cd.sweep))
+	var dih := tan(deg_to_rad(cd.get("dihedral", 0.0)))
+	for side in [-1.0, 1.0]:
+		var tag := "L" if side < 0.0 else "R"
+		var secs := []
+		for k in steps + 1:
+			var u := float(k) / steps
+			var x := lerpf(root_x, half, u)
+			var dx := x - root_x
+			var c: float = lerpf(cd.chord, cd.tip_chord, u)
+			secs.append([Vector3(side * x, float(cd.y) + dx * dih, cz + dx * sweep), c, 0.04])
+		_hinged("Canard" + tag, secs, 0.0, 0.0, nprof, Vector3.UP, "primary", Vector3.RIGHT)
+
+
 # ---------------------------------------------------------------- tail
 
 func _build_tail_jet(seg: int) -> void:
@@ -397,7 +434,8 @@ func _build_tail_jet(seg: int) -> void:
 	var half: float = t.span * 0.5
 	var sweep := tan(deg_to_rad(t.sweep))
 	var dih := tan(deg_to_rad(t.get("dihedral", 0.0)))
-	for side in [-1.0, 1.0]:
+	# Tailless deltas (span 0) pitch with elevons on the wing instead.
+	for side in ([] if half <= 0.0 else [-1.0, 1.0]):
 		var tag := "L" if side < 0.0 else "R"
 		var secs := []
 		for k in steps + 1:
@@ -516,6 +554,20 @@ func _physics_process(delta: float) -> void:
 		if f.visible:
 			var flick := 1.0 + 0.08 * sin(_time * 53.0) + 0.05 * sin(_time * 31.0 + 1.3)
 			f.scale = Vector3(1.0, 1.0, maxf(ab, 0.05) * flick)
+	var si: Vector3 = plane.surface_inputs() if plane else Vector3.ZERO
+	# Canards: leading edge up to pitch up (opposite of a tailplane).
+	if _surfaces.has("CanardL"):
+		_set_surface("CanardL", si.y * deg_to_rad(20.0))
+		_set_surface("CanardR", si.y * deg_to_rad(20.0))
+	# Tailless deltas: ailerons work as elevons (roll plus pitch).
+	if float(_shape.tail.span) <= 0.0:
+		var a_max := deg_to_rad(18.0)
+		var e_max := deg_to_rad(15.0)
+		_set_surface("AileronL", si.x * a_max - si.y * e_max)
+		_set_surface("AileronR", -si.x * a_max - si.y * e_max)
+	# Thrust-vectoring nozzles tilt with the pitch command.
+	for n in _tvc:
+		n.basis = Basis(Vector3.RIGHT, si.y * deg_to_rad(20.0))
 	# Second rudder of twin-fin jets.
 	if _surfaces.has("Rudder2") and plane:
 		_set_surface("Rudder2", plane.surface_inputs().z * deg_to_rad(25.0))
