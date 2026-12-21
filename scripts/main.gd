@@ -188,7 +188,10 @@ func spawn_carrier() -> void:
 	plane.spawn_on_ground(t.origin, rad_to_deg(atan2(fwd.x, -fwd.z)))
 	plane.velocity = c.point_velocity(plane.global_position)
 	_after_spawn()
-	hud.flash("On the carrier. Full throttle with brakes on, then release B")
+	if plane.spec.wheels.any(func(w): return w.name == "Tail"):
+		hud.flash("On the carrier. Hold the stick back, full throttle, release B. Hold wings level against torque")
+	else:
+		hud.flash("On the carrier. Full throttle with brakes on, then release B")
 
 
 ## Lined up behind the carrier, gear, flaps and hook down, on a 3.5° glide path.
@@ -200,7 +203,7 @@ func spawn_carrier_approach() -> void:
 	var fwd: Vector3 = -c.global_basis.z
 	var touch: Vector3 = c.global_transform * Vector3(0, c.DECK_Y, 100.0)
 	# The ship moves while we fly in: aim at where the wires will be.
-	var speed: float = minf(44.0, plane.spec.ref_speed)
+	var speed: float = plane.approach_speed()
 	var dist := 1800.0
 	var start := touch - fwd * dist + Vector3.UP * (dist * tan(deg_to_rad(3.5)))
 	start.y = maxf(start.y, touch.y + 40.0)

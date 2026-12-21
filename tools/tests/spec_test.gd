@@ -5,7 +5,7 @@ extends Node
 ## Fails a plane when top speed or stall speed is more than TOL off.
 ## Run:
 ##   godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/spec_test.gd
-## Optional: SPEC_TEST_ONLY=sopwith_camel to test one plane.
+## Optional: SPEC_TEST_ONLY=sopwith_camel to test one plane, SPEC_TEST_ERA=ww2 for one era.
 
 const AircraftData := preload("res://scripts/aircraft_data.gd")
 const TOL := 0.10
@@ -26,8 +26,10 @@ var start_z := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var only := OS.get_environment("SPEC_TEST_ONLY")
+	var era := OS.get_environment("SPEC_TEST_ERA")
 	for id in AircraftData.all_ids():
-		if AircraftData.get_plane(id).has("published") and (only == "" or only == id):
+		var sp: Dictionary = AircraftData.get_plane(id)
+		if sp.has("published") and (only == "" or only == id) and (era == "" or era == sp.era):
 			ids.append(id)
 	get_tree().physics_frame.connect(_tick)
 	_next_plane()
@@ -74,15 +76,21 @@ func _start_stall() -> void:
 
 
 var climb_v := 0.0
+var climb_pitch := 10.0
+var energy_t0 := -1.0
+var energy_h0 := 0.0
+var energy_h1 := 0.0
 
 
-## Full power at roughly the best-climb speed (1.45 x the simulated stall speed).
+## Full power at the best-climb speed the spec was fitted at.
 func _start_climb(stall_ias: float) -> void:
 	var p = main.plane
 	stage = "climb"
 	t = 0.0
 	samples.clear()
-	climb_v = stall_ias * 1.45
+	climb_pitch = 10.0
+	energy_t0 = -1.0
+	climb_v = p.spec.get("prop_v_low", stall_ias * 1.45)
 	p.spawn_in_air(Vector3(0, 300.0, 4000), 0.0, climb_v)
 	p.throttle = 1.0
 	p.power = 1.0
@@ -139,14 +147,21 @@ func _tick() -> void:
 		"climb":
 			p.in_roll = clampf(-p.bank_deg * 0.05, -1.0, 1.0)
 			p.in_yaw = 0.0
-			p.in_pitch = clampf((p.ias - climb_v) * 0.05 - p.omega.x * 0.6, -1.0, 1.0)
+			# Cascade: slow speed error -> pitch target, then a damped pitch hold.
+			climb_pitch = clampf(climb_pitch + (p.ias - climb_v) * 0.4 * get_physics_process_delta_time(), -5.0, 35.0)
+			p.in_pitch = clampf((climb_pitch - p.pitch_deg) * 0.06 - p.omega.x * 0.8, -1.0, 1.0)
+			# Energy height (h + v^2/2g) rate ignores phugoid speed trades.
 			if t > 15.0:
+				var eh: float = p.global_position.y + p.airspeed * p.airspeed / 19.62
+				if energy_t0 < 0.0:
+					energy_t0 = t
+					energy_h0 = eh
+				energy_h1 = eh
 				samples.append(p.vspeed)
+			if OS.get_environment("SPEC_TEST_LOG") != "" and int(t * 120.0) % 600 == 0:
+				print("climb %4.1fs tas %5.1f ias %5.1f vs %5.1f T %6.0f D %6.0f m %5.0f aoa %4.1f pitch %4.1f slip %4.1f power %.2f" % [t, p.airspeed, p.ias, p.vspeed, p.last_thrust, p.last_drag, p.mass(), rad_to_deg(p.aoa), p.pitch_deg, rad_to_deg(p.slip), p.power])
 			if t > 35.0:
-				var v := 0.0
-				for s in samples:
-					v += s
-				row.climb_sim = v / samples.size()
+				row.climb_sim = (energy_h1 - energy_h0) / (t - energy_t0)
 				row.climb_pub = main.plane.spec.published.get("climb_ms", 0.0)
 				_start_takeoff()
 		"takeoff":
@@ -154,7 +169,8 @@ func _tick() -> void:
 			p.throttle = 1.0
 			p.in_roll = clampf(-p.bank_deg * 0.05, -1.0, 1.0)
 			p.in_yaw = clampf(-wrapf(p.heading, -180.0, 180.0) * 0.3 - p.omega.y * -0.5, -1.0, 1.0)
-			var stall_v: float = vstall if vstall > 0.0 else vmax * 0.42
+			var sp: Dictionary = p.spec
+			var stall_v: float = sqrt(2.0 * p.mass() * 9.81 / (1.225 * sp.wing_area * sp.cl_max))
 			if p.on_ground:
 				# Stick forward to raise the tail, then rotate gently near flying speed.
 				p.in_pitch = -0.5 if p.ias < stall_v * 0.8 else 0.35

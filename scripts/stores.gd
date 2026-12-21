@@ -21,7 +21,14 @@ const TYPES := {
 	"rocket": {"drag": 0.0006, "radius": 5.0, "damage": 25.0, "burn": 1.8, "accel": 60.0, "cd": 0.0008},
 	"tank": {"drag": 0.003, "radius": 0.0, "damage": 0.0, "burn": 0.0, "accel": 0.0, "cd": 0.002},
 	"missile": {"drag": 0.0015, "radius": 15.0, "damage": 100.0, "burn": 3.0, "accel": 180.0, "cd": 0.0003},
+	"hvar": {"drag": 0.0008, "radius": 10.0, "damage": 50.0, "burn": 1.0, "accel": 230.0, "cd": 0.0003},
 }
+
+
+static func type_of(def: Dictionary) -> Dictionary:
+	if def.get("style", "") == "hvar":
+		return TYPES.hvar
+	return TYPES.get(def.type, TYPES.bomb)
 
 var plane   ## aircraft.gd
 var world   ## world.gd
@@ -85,7 +92,7 @@ func _update_plane() -> void:
 	var d := 0.0
 	for a in _attached:
 		m += float(a.def.get("mass", 0.0))
-		d += float(TYPES.get(a.def.type, TYPES.bomb).drag)
+		d += float(type_of(a.def).drag)
 	plane.store_mass = m
 	plane.store_drag = d
 
@@ -121,7 +128,7 @@ func _release(a: Dictionary) -> void:
 	node.get_parent().remove_child(node)
 	get_tree().current_scene.add_child(node)
 	node.global_transform = xf
-	var t: Dictionary = TYPES.get(a.def.type, TYPES.bomb)
+	var t: Dictionary = type_of(a.def)
 	var fwd: Vector3 = -plane.global_basis.z
 	var vel: Vector3 = plane.velocity - plane.global_basis.y * (1.5 if a.def.type != "rocket" else 0.0)
 	_flying.append({"node": node, "vel": vel, "t": 0.0, "type": a.def.type, "fwd": fwd, "def": t, "spin": 0.0})
@@ -211,7 +218,22 @@ func _explode(pos: Vector3, radius: float, damage: float) -> void:
 func _build(def: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = String(def.name).replace(" ", "")
+	var mass: float = def.get("mass", 11.3)
 	match def.type:
+		"rocket" when def.get("style", "") == "hvar":
+			_part(root, _tube([Vector3(0, 0, -0.75), Vector3(0, 0, 0.9)], 0.065), "rocket")
+			_part(root, _cone(0.065, 0.22, Vector3(0, 0, -0.97)), "band")
+			for k in 4:
+				var fin := BoxMesh.new()
+				fin.size = Vector3(0.006, 0.26, 0.2)
+				var fi := _part(root, fin, "rocket")
+				fi.position = Vector3(0, 0, 0.8)
+				fi.rotation = Vector3(0, 0, PI * 0.25 + k * PI * 0.5)
+			# Launch rail / post to the wing.
+			var post := BoxMesh.new()
+			post.size = Vector3(0.03, 0.12, 0.25)
+			var po := _part(root, post, "rocket")
+			po.position = Vector3(0, 0.1, -0.2)
 		"rocket":
 			_part(root, _tube([Vector3(0, 0, -0.25), Vector3(0, 0, 0.2)], 0.045), "rocket")
 			_part(root, _cone(0.045, 0.18, Vector3(0, 0, -0.34)), "rocket")
@@ -228,6 +250,7 @@ func _build(def: Dictionary) -> Node3D:
 			for k in 8:
 				body.bridge(ids[k], ids[k + 1], 12)
 			_part(root, body.commit(false), "tank")
+			root.scale = Vector3.ONE * pow(mass / 205.0, 1.0 / 3.0)
 		_:
 			# Bomb: streamlined body, nose band, four tail fins.
 			var b := MB.new()
@@ -253,6 +276,7 @@ func _build(def: Dictionary) -> Node3D:
 				var fi := _part(root, fin, "bomb")
 				fi.position = Vector3(0, 0, 0.27)
 				fi.rotation = Vector3(0, 0, PI * 0.25 + k * PI * 0.5)
+			root.scale = Vector3.ONE * pow(mass / 11.3, 1.0 / 3.0) * (0.75 if mass > 50.0 else 1.0)
 	return root
 
 

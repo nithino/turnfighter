@@ -1,12 +1,19 @@
 extends "res://scripts/aircraft_model.gd"
+
+const Derive := preload("res://scripts/aircraft_derive.gd")
 ## Code-built aircraft model generated from a plane's "shape" data
 ## (scripts/planes/*.gd), so any plane in the catalog can be shown before a
 ## hand-made Blender model exists.
 ##
-## This first version builds early piston planes: fabric biplanes and
-## triplanes with rotary or water-cooled engines, struts and bracing wires,
-## open cockpit with a pilot in a leather helmet, fixed tail-skid
-## undercarriage, national markings and guns.
+## Builds piston planes:
+## - "biplane" (default): fabric biplanes and triplanes with rotary or
+##   water-cooled engines, struts and bracing wires, open cockpit with a pilot
+##   in a leather helmet and scarf, fixed tail-skid undercarriage.
+## - "monoplane": WW2-style stressed-skin fighters with inline or radial
+##   engines and a spinner, elliptical / tapered / gull wings with flaps,
+##   sliding canopy, retractable gear (folding inward, outward or back),
+##   tail wheel, radiators and tailhook.
+## Both get national markings, guns and the plane's paint scheme.
 ##
 ## Moving parts reuse aircraft_model.gd's animation (propeller, ailerons,
 ## elevators, rudder, wheel spin and suspension, tail-skid steering) and add
@@ -51,15 +58,24 @@ func rebuild() -> void:
 	_mats["black"] = _mat(Color(0.03, 0.03, 0.03), 0.6, 0.0)
 	_mats["white"] = _mat(Color(0.95, 0.95, 0.93), 0.6, 0.0)
 	var seg := maxi(segments, 8)
+	_mono = _shape.get("kind", "biplane") == "monoplane"
 	_build_fuselage_p(seg)
 	_build_wings_p(seg)
-	_build_struts_p(seg)
+	if _shape.wings.size() > 1:
+		_build_struts_p(seg)
 	_build_tail_p(seg)
 	_build_cockpit_p(seg)
 	_build_prop_p(seg)
-	_build_gear_p(seg)
+	if _mono:
+		_build_retract_gear_p(seg)
+		_build_mono_details_p(seg)
+	else:
+		_build_gear_p(seg)
 	_build_guns_p(seg)
 	_build_insignia_p(seg)
+
+
+var _mono := false
 
 
 static func AircraftData_get(id: String) -> Dictionary:
@@ -78,6 +94,8 @@ func set_paint(p: Color, s: Color, t: Color) -> void:
 
 ## [half width, top y, bottom y, centre y, superellipse power] at z.
 func _fus(z: float) -> Array:
+	if _mono:
+		return _fus_mono(z)
 	var f: Dictionary = _shape.fuselage
 	var nz: float = f.nose_z
 	var tz: float = f.tail_z
@@ -118,6 +136,51 @@ func _fus(z: float) -> Array:
 	return [maxf(w, 0.01), top, bot, (top + bot) * 0.5, pw]
 
 
+## Streamlined stressed-skin fuselage: spinner/cowl at the front, round radial
+## cowl or tapering inline nose, deepest at the cockpit, tapering to the tail.
+func _fus_mono(z: float) -> Array:
+	var f: Dictionary = _shape.fuselage
+	var hw: float = f.width * 0.5
+	var hh: float = f.height * 0.5
+	var ty: float = f.get("tail_y", 0.25)
+	var cz: float = _shape.cockpit_z
+	var s0: float = _nose_start()
+	var w := hw
+	var top := hh
+	var bot := -hh
+	var pw := 2.3
+	if f.get("nose", "inline") == "radial":
+		var cr: float = f.cowl_r
+		var k := smoothstep(s0 + 0.9, s0 + 1.9, z)
+		var lip := lerpf(0.9, 1.0, smoothstep(s0, s0 + 0.2, z))
+		w = lerpf(cr * lip, hw, k)
+		top = lerpf(cr * lip, hh, k)
+		bot = lerpf(-cr * lip, -hh, k)
+		pw = lerpf(2.0, 2.3, k)
+	else:
+		var sr: float = f.get("spinner_r", 0.3) * 1.04
+		var k := sqrt(clampf((z - s0) / 1.9, 0.0, 1.0))
+		w = lerpf(sr, hw, k)
+		top = lerpf(sr, hh * 0.92, k)
+		bot = lerpf(-sr, -hh, sqrt(k))
+	# Rear: taper to the tail post.
+	var rear0 := cz + 0.7
+	if z > rear0:
+		var u := clampf((z - rear0) / (f.tail_z - rear0), 0.0, 1.0)
+		w = lerpf(hw, 0.05, pow(u, 0.85))
+		top = lerpf(hh * 0.92, ty + 0.14, u)
+		bot = lerpf(-hh, ty - 0.14, pow(u, 0.75))
+	return [maxf(w, 0.02), top, bot, (top + bot) * 0.5, pw]
+
+
+## Where the cowling starts (behind the spinner).
+func _nose_start() -> float:
+	var f: Dictionary = _shape.fuselage
+	if f.get("nose", "inline") == "radial":
+		return f.nose_z + 0.3
+	return f.nose_z + 0.6
+
+
 func _fus_ring(z: float, n: int) -> PackedVector3Array:
 	var s := _fus(z)
 	return MB.section(z, s[0], s[1], s[2], s[3], n, s[4])
@@ -138,6 +201,9 @@ func _fus_loft(nm: String, z0: float, z1: float, rings: int, n: int, mat: String
 
 
 func _build_fuselage_p(seg: int) -> void:
+	if _mono:
+		_build_fuselage_mono(seg)
+		return
 	var f: Dictionary = _shape.fuselage
 	var nz: float = f.nose_z
 	var tz: float = f.tail_z
@@ -200,20 +266,87 @@ func _build_fuselage_p(seg: int) -> void:
 			_add("ExhaustStub", MB.tube(stub, 0.04, 6).commit(true), null, "exhaust")
 
 
+func _build_fuselage_mono(seg: int) -> void:
+	var f: Dictionary = _shape.fuselage
+	var n := maxi(seg / 2, 12)
+	var r := maxi(seg / 6, 3)
+	var s0 := _nose_start()
+	var radial: bool = f.get("nose", "inline") == "radial"
+	var cowl_end := s0 + (1.3 if radial else 1.6)
+	_fus_loft("Cowl", s0, cowl_end, r * 2, n, "trim" if radial else "primary", true)
+	_fus_loft("Body", cowl_end, f.tail_z, r * 6, n, "primary", false, true)
+	if radial:
+		# Engine face: dark opening with the front row of cylinders.
+		var cr: float = f.cowl_r
+		var face := CylinderMesh.new()
+		face.top_radius = cr * 0.82
+		face.bottom_radius = cr * 0.82
+		face.height = 0.02
+		face.radial_segments = n
+		var fi := _add("EngineFace", face, null, "dark")
+		fi.position = Vector3(0, 0, s0 + 0.12)
+		fi.rotation_degrees = Vector3(90, 0, 0)
+		var cyls := 9 if cr < 0.7 else 9
+		for k in cyls:
+			var a := TAU * (k + 0.5) / cyls
+			var c := PackedVector3Array([Vector3(cos(a) * cr * 0.3, sin(a) * cr * 0.3, s0 + 0.18), Vector3(cos(a) * cr * 0.74, sin(a) * cr * 0.74, s0 + 0.18)])
+			_add("Cylinder", MB.tube(c, cr * 0.1, 6).commit(true), null, "metal")
+		for side in [-1.0, 1.0]:
+			var ex := PackedVector3Array([Vector3(side * cr * 0.7, -cr * 0.55, cowl_end - 0.2), Vector3(side * cr * 0.78, -cr * 0.62, cowl_end + 0.25)])
+			_add("Exhaust", MB.tube(ex, 0.05, 6).commit(true), null, "exhaust")
+	else:
+		# Six exhaust stacks per side along the engine.
+		for side in [-1.0, 1.0]:
+			for k in 6:
+				var z := s0 + 0.35 + k * 0.17
+				var fs := _fus(z)
+				var x: float = side * (float(fs[0]) - 0.01)
+				var y: float = float(fs[1]) * 0.45
+				var st := PackedVector3Array([Vector3(x, y, z), Vector3(x + side * 0.08, y - 0.02, z + 0.07)])
+				_add("Exhaust", MB.tube(st, 0.035, 5).commit(true), null, "exhaust")
+	if f.get("belly_scoop", false):
+		var mb := MB.new()
+		var ids := []
+		var zs := [-0.2, 0.4, 1.4, 2.3, 3.0]
+		var ws := [0.3, 0.34, 0.36, 0.3, 0.05]
+		var hs := [0.32, 0.36, 0.38, 0.3, 0.04]
+		var nn := maxi(seg / 3, 8)
+		for k in zs.size():
+			var z: float = zs[k]
+			var base: float = float(_fus(z)[2]) + 0.1
+			ids.append(mb.add_ring(MB.section(z, ws[k], base, base - hs[k], base - hs[k] * 0.5, nn, 2.6)))
+		for k in zs.size() - 1:
+			mb.bridge(ids[k], ids[k + 1], nn)
+		mb.cap(ids[zs.size() - 1], nn, Vector3(0, float(_fus(3.0)[2]), 3.0), false)
+		_add("BellyScoop", mb.commit(false), null, "primary")
+		var mouth := BoxMesh.new()
+		mouth.size = Vector3(0.56, 0.28, 0.03)
+		var mi := _add("ScoopMouth", mouth, null, "dark")
+		mi.position = Vector3(0, float(_fus(-0.2)[2]) - 0.08, -0.19)
+
+
 # ---------------------------------------------------------------- wings
 
 ## Wing centre-line point (le) and chord at x for wing w.
 func _wing_sec(w: Dictionary, x: float, side: float) -> Array:
 	var half: float = w.span * 0.5
-	var u := clampf(absf(x) / half, 0.0, 1.0)
-	var chord: float = w.chord
-	var le_z: float = w.le_z + absf(x) * tan(deg_to_rad(w.get("sweep", 0.0)))
+	var ax := absf(x)
+	var u := clampf(ax / half, 0.0, 1.0)
+	var root: float = w.chord
+	var le_z: float = w.le_z + ax * tan(deg_to_rad(w.get("sweep", 0.0)))
+	var c := root
+	var planform: String = w.get("planform", "tapered")
+	if planform == "elliptical":
+		c = root * maxf(sqrt(maxf(1.0 - u * u, 0.0)), 0.14)
+		le_z += (root - c) * 0.28
+	else:
+		c = lerpf(root, float(w.get("tip_chord", root)), u)
 	# Rounded tip over the last 8% of the span.
-	var tip := smoothstep(0.9, 1.0, u)
-	var c := chord * lerpf(1.0, 0.45, tip * tip)
-	le_z += (chord - c) * 0.35
-	var y: float = w.y + absf(x) * tan(deg_to_rad(w.get("dihedral", 0.0)))
-	return [Vector3(x * side if side != 0.0 else x, y, le_z), c, w.get("thick", 0.065)]
+	var tip := smoothstep(0.92, 1.0, u)
+	var c2 := c * lerpf(1.0, 0.5, tip * tip)
+	le_z += (c - c2) * 0.35
+	var t: float = w.get("thick", 0.065) * lerpf(1.0, 0.7, u)
+	return [Vector3(x * side if side != 0.0 else x, Derive.wing_y(w, ax), le_z), c2, t]
 
 
 func _wing_secs(w: Dictionary, x0: float, x1: float, side: float, steps: int) -> Array:
@@ -229,25 +362,37 @@ func _wing_root_x(w: Dictionary) -> float:
 	var hh: float = f.height * 0.5
 	if w.y > hh + 0.1:
 		return 0.0
-	return _fus(w.le_z + w.chord * 0.5)[0] * 0.92
+	return float(_fus(w.le_z + w.chord * 0.5)[0]) * (0.7 if _mono else 0.92)
 
 
 func _build_wings_p(seg: int) -> void:
 	var nprof := maxi(seg / 5, 5)
 	var steps := maxi(seg / 10, 2)
-	var camber := 0.05
+	var camber := 0.02 if _mono else 0.05
 	var ail_pairs := 0
 	for wi in _shape.wings.size():
 		var w: Dictionary = _shape.wings[wi]
 		var half: float = w.span * 0.5
 		var x0 := _wing_root_x(w)
 		var mat := "secondary"
+		if _mono:
+			camber = 0.02
 		for side in [-1.0, 1.0]:
 			var tag := "L" if side < 0.0 else "R"
 			if w.get("ailerons", false):
 				var a0 := half * 0.55
 				var a1 := half * 0.96
-				_add("Wing%d%s" % [wi, tag], _airfoil_mesh(_wing_secs(w, x0, a0, side, steps), 0.0, 1.0, camber, nprof, Vector3.UP).commit(true), null, mat)
+				var inner_x := x0
+				if w.get("flaps", false):
+					# Flap between the root and the aileron.
+					var fl: Dictionary = _shape.get("flaps", {})
+					var f1: float = half * fl.get("outer", 0.48)
+					a0 = maxf(a0, f1 + 0.1)
+					var fsteps := steps * (3 if w.has("gull") else 1)
+					_add("WingFlapFwd%d%s" % [wi, tag], _airfoil_mesh(_wing_secs(w, x0, f1, side, fsteps), 0.0, 0.75, camber, nprof, Vector3.UP).commit(true), null, mat)
+					_hinged("Flap" + tag, _wing_secs(w, x0, f1, side, fsteps), 0.75, camber, nprof, Vector3.UP, mat, Vector3.RIGHT)
+					inner_x = f1
+				_add("Wing%d%s" % [wi, tag], _airfoil_mesh(_wing_secs(w, inner_x, a0, side, steps), 0.0, 1.0, camber, nprof, Vector3.UP).commit(true), null, mat)
 				_add("WingFwd%d%s" % [wi, tag], _airfoil_mesh(_wing_secs(w, a0, a1, side, steps), 0.0, 0.74, camber, nprof, Vector3.UP).commit(true), null, mat)
 				_add("WingTip%d%s" % [wi, tag], _airfoil_mesh(_wing_secs(w, a1, half, side, 2), 0.0, 1.0, camber, nprof, Vector3.UP).commit(true), null, mat)
 				var nm := "Aileron" + tag + ("" if ail_pairs == 0 else str(ail_pairs + 1))
@@ -405,16 +550,19 @@ func _build_cockpit_p(seg: int) -> void:
 	var hi := _add("CockpitOpening", hole, null, "interior")
 	hi.position = Vector3(0, top + 0.005, cz)
 	hi.scale = Vector3(1.0, 1.0, 1.5)
-	var rim := PackedVector3Array()
-	for k in n + 1:
-		var a := float(k) / n * TAU
-		rim.append(Vector3(cos(a) * 0.35, top + 0.02, cz + sin(a) * 0.52))
-	_add("Coaming", MB.tube(rim, 0.03, 6).commit(true), null, "leather")
-	var ws := BoxMesh.new()
-	ws.size = Vector3(0.34, 0.2, 0.01)
-	var wi := _add("Windscreen", ws, null, "glass")
-	wi.position = Vector3(0, top + 0.12, cz - 0.62)
-	wi.rotation_degrees = Vector3(-25, 0, 0)
+	if _shape.has("canopy"):
+		_build_canopy_p(seg)
+	else:
+		var rim := PackedVector3Array()
+		for k in n + 1:
+			var a := float(k) / n * TAU
+			rim.append(Vector3(cos(a) * 0.35, top + 0.02, cz + sin(a) * 0.52))
+		_add("Coaming", MB.tube(rim, 0.03, 6).commit(true), null, "leather")
+		var ws := BoxMesh.new()
+		ws.size = Vector3(0.34, 0.2, 0.01)
+		var wi := _add("Windscreen", ws, null, "glass")
+		wi.position = Vector3(0, top + 0.12, cz - 0.62)
+		wi.rotation_degrees = Vector3(-25, 0, 0)
 	# Pilot
 	_pilot = _node("Pilot", Vector3.ZERO)
 	var torso := CapsuleMesh.new()
@@ -449,6 +597,16 @@ func _build_cockpit_p(seg: int) -> void:
 	strap.ring_segments = 4
 	var sti := _add("GoggleStrap", strap, _head, "dark")
 	sti.position = Vector3(0, 0.03, 0.0)
+	if _mono:
+		# Oxygen mask instead of the WW1 scarf.
+		var mask := CapsuleMesh.new()
+		mask.radius = 0.045
+		mask.height = 0.12
+		var mk := _add("OxygenMask", mask, _head, "dark")
+		mk.position = Vector3(0, -0.06, -0.11)
+		mk.rotation_degrees = Vector3(70, 0, 0)
+		_add("Stick", MB.tube(PackedVector3Array([Vector3(0, top - 0.5, cz - 0.3), Vector3(0, top - 0.15, cz - 0.38)]), 0.018, 5).commit(true), _pilot, "dark")
+		return
 	# Scarf trailing in the wind (animated).
 	_scarf = _node("Scarf", Vector3(0, eye.y - 0.17, cz + 0.12), _pilot)
 	var path := PackedVector3Array([Vector3.ZERO, Vector3(0.03, 0.02, 0.25), Vector3(-0.02, 0.03, 0.5), Vector3(0.02, 0.02, 0.72)])
@@ -462,6 +620,55 @@ func _build_cockpit_p(seg: int) -> void:
 	co.position = Vector3(0, eye.y - 0.16, cz + 0.05)
 	# Stick
 	_add("Stick", MB.tube(PackedVector3Array([Vector3(0, top - 0.5, cz - 0.3), Vector3(0, top - 0.15, cz - 0.38)]), 0.018, 5).commit(true), _pilot, "dark")
+
+
+## Canopy: fixed windscreen + sliding hood (O opens it). "bubble" is
+## all glass; "framed" adds frame bows.
+func _canopy_arch_p(z: float, grow: float, n: int) -> PackedVector3Array:
+	var c: Dictionary = _shape.canopy
+	var u := clampf((z - c.z0) / (c.z1 - c.z0), 0.0, 1.0)
+	var rise := smoothstep(0.0, 0.3, u)
+	var fall := 1.0 - smoothstep(0.55, 1.0, u)
+	var base: float = float(_fus(z)[1]) - 0.04
+	var h: float = c.h * rise * lerpf(0.12, 1.0, fall) * grow
+	var w: float = maxf(float(_fus(z)[0]) * 0.78, 0.12) * lerpf(0.75, 1.0, rise) * grow
+	return _canopy_arch(z, w, base + maxf(h, 0.02), base, n)
+
+
+func _canopy_loft_p(z0: float, z1: float, rings: int, n: int, grow: float) -> MB:
+	var mb := MB.new()
+	var ids := []
+	for k in rings + 1:
+		ids.append(mb.add_ring(_canopy_arch_p(lerpf(z0, z1, float(k) / rings), grow, n)))
+	for k in rings:
+		mb.bridge(ids[k], ids[k + 1], n + 1, false)
+	return mb
+
+
+func _build_canopy_p(seg: int) -> void:
+	var c: Dictionary = _shape.canopy
+	var n := maxi(seg / 2, 10)
+	var rings := maxi(seg / 4, 5)
+	var z0: float = c.z0
+	var z1: float = c.z1
+	var zw := lerpf(z0, z1, 0.28)
+	_add("Windscreen", _canopy_loft_p(z0, zw, maxi(rings / 2, 2), n, 1.0).commit(false), null, "glass")
+	_canopy_slide = _node("CanopySlide", Vector3.ZERO)
+	_add("Hood", _canopy_loft_p(zw, z1, rings, n, 1.04).commit(false), _canopy_slide, "glass")
+	var fr := maxi(seg / 8, 4)
+	_add("WindscreenFrame", MB.tube(_canopy_arch_p(zw, 1.01, n), 0.022, fr).commit(true), null, "dark")
+	if c.type == "framed":
+		for k in 3:
+			var z := lerpf(zw + 0.05, z1 - 0.1, (k + 1) / 4.0)
+			_add("HoodFrame", MB.tube(_canopy_arch_p(z, 1.05, n), 0.018, fr).commit(true), _canopy_slide, "dark")
+		var spine := PackedVector3Array()
+		for k in 6:
+			var z := lerpf(zw, z1 - 0.15, k / 5.0)
+			var arch := _canopy_arch_p(z, 1.05, 2)
+			spine.append(arch[1])
+		_add("HoodSpine", MB.tube(spine, 0.016, fr).commit(true), _canopy_slide, "dark")
+	else:
+		_add("HoodFrame", MB.tube(_canopy_arch_p(zw + 0.04, 1.05, n), 0.02, fr).commit(true), _canopy_slide, "dark")
 
 
 # ---------------------------------------------------------------- propeller
@@ -480,6 +687,24 @@ func _build_prop_p(seg: int) -> void:
 		var sp := _add("Spinner", _sphere(0.22, seg), _prop, "metal")
 		sp.position = Vector3(0, 0, -0.05)
 		sp.scale = Vector3(1.0, 1.0, 1.4)
+	if _mono:
+		# Ogive spinner from the tip (nose_z) back to the cowling.
+		var f: Dictionary = _shape.fuselage
+		var sr: float = f.get("spinner_r", 0.3)
+		var tip_z: float = float(f.nose_z) - float(_shape.prop_z)
+		var back_z: float = _nose_start() - float(_shape.prop_z)
+		var mb := MB.new()
+		var nn := maxi(seg / 2, 10)
+		var ids := []
+		var steps := maxi(seg / 6, 4)
+		for k in steps + 1:
+			var u := float(k) / steps
+			var rr := maxf(sr * sqrt(u) , 0.005)
+			ids.append(mb.add_ring(MB.section(lerpf(tip_z, back_z, u), rr, rr, -rr, 0.0, nn, 2.0)))
+		for k in steps:
+			mb.bridge(ids[k], ids[k + 1], nn)
+		mb.cap(ids[steps], nn, Vector3(0, 0, back_z), false)
+		_add("Spinner", mb.commit(true), _prop, "trim")
 	_prop_blades = _node("Blades", Vector3.ZERO, _prop)
 	var nb: int = _shape.get("blades", 2)
 	var bn := maxi(seg / 8, 3)
@@ -488,11 +713,12 @@ func _build_prop_p(seg: int) -> void:
 		holder.rotation = Vector3(0, 0, TAU * b / nb)
 		var secs := []
 		var steps := maxi(seg / 8, 3)
+		var wide := 1.35 if _mono else 1.0
 		for k in steps + 1:
 			var u := float(k) / steps
-			var chord := 0.19 * sin(lerpf(0.25, 0.92, u) * PI) + 0.03
+			var chord := (0.19 * sin(lerpf(0.25, 0.92, u) * PI) + 0.03) * wide
 			secs.append([lerpf(0.08, r, u), chord, lerpf(0.2, 0.08, u), lerpf(40.0, 16.0, u)])
-		_add("Blade", _blade_mesh(secs, bn).commit(true), holder, "prop")
+		_add("Blade", _blade_mesh(secs, bn).commit(true), holder, "dark" if _mono else "prop")
 	var disc := CylinderMesh.new()
 	disc.top_radius = r
 	disc.bottom_radius = r
@@ -562,12 +788,100 @@ func _build_gear_p(seg: int) -> void:
 		_gear.append({"pivot": pivot, "slider": slider, "wheel": wheel, "axis": Vector3.RIGHT, "angle": 0.0, "nose": is_tail})
 
 
+# ---------------------------------------------------------------- retractable gear (monoplanes)
+
+func _build_retract_gear_p(seg: int) -> void:
+	var wheels: Array = spec.wheels
+	var gear: Dictionary = _shape.gear
+	var w0: Dictionary = _shape.wings[0]
+	var fr := maxi(seg / 6, 6)
+	var fold: String = gear.get("fold", "inward")
+	for i in wheels.size():
+		var w: Dictionary = wheels[i]
+		var p: Vector3 = w.pos
+		var radius: float = w.radius
+		var is_tail: bool = w.name == "Tail"
+		var top_y: float
+		if is_tail:
+			top_y = float(_fus(p.z)[2]) + 0.05
+		else:
+			var sec := _wing_sec(w0, absf(p.x), 1.0)
+			top_y = Derive.wing_y(w0, absf(p.x)) - float(sec[1]) * float(sec[2]) * 0.3
+		var length := top_y - p.y
+		var pivot := _node(String(w.name) + "Gear", Vector3(p.x, top_y, p.z))
+		var axis := Vector3.RIGHT
+		var ang := 0.0
+		if is_tail:
+			if w.get("retract", false):
+				ang = -PI / 2.0
+		elif fold == "back":
+			ang = -PI / 2.0
+		else:
+			axis = Vector3.BACK
+			var inward := PI / 2.0 if p.x < 0.0 else -PI / 2.0
+			ang = inward if fold == "inward" else -inward
+		var leg_r := 0.035 if is_tail else 0.07
+		_add("Oleo", MB.tube(PackedVector3Array([Vector3(0, 0.05, 0), Vector3(0, -length * 0.55, 0)]), leg_r, fr).commit(true), pivot, "metal")
+		if not is_tail:
+			var door := BoxMesh.new()
+			door.size = Vector3(0.025, length * 0.75, radius * 1.4)
+			var d := _add("Door", door, pivot, "secondary")
+			d.position = Vector3(signf(p.x) * 0.13 * (1.0 if fold != "outward" else -1.0), -length * 0.38, 0)
+		var slider := _node("Slider", Vector3.ZERO, pivot)
+		_add("Piston", MB.tube(PackedVector3Array([Vector3(0, -length * 0.5, 0), Vector3(0, -length, 0)]), leg_r * 0.7, fr).commit(true), slider, "chrome")
+		var wheel := _node("Wheel", Vector3(0, -length, 0), slider)
+		var tyre := TorusMesh.new()
+		tyre.inner_radius = radius * 0.55
+		tyre.outer_radius = radius
+		tyre.rings = maxi(seg / 2, 10)
+		tyre.ring_segments = maxi(seg / 6, 5)
+		var ty := _add("Tyre", tyre, wheel, "tyre")
+		ty.rotation_degrees = Vector3(0, 0, 90)
+		ty.scale = Vector3(1.0, 1.5 if not is_tail else 1.2, 1.0)
+		var hub := CylinderMesh.new()
+		hub.top_radius = radius * 0.58
+		hub.bottom_radius = radius * 0.58
+		hub.height = radius * 0.5
+		hub.radial_segments = maxi(seg / 2, 8)
+		var hb := _add("Hub", hub, wheel, "metal")
+		hb.rotation_degrees = Vector3(0, 0, 90)
+		var mark := BoxMesh.new()
+		mark.size = Vector3(radius * 0.52, radius * 0.9, 0.04)
+		_add("HubMark", mark, wheel, "dark")
+		_gear.append({"pivot": pivot, "slider": slider, "wheel": wheel, "axis": axis, "angle": ang, "nose": is_tail})
+
+
+func _build_mono_details_p(seg: int) -> void:
+	var f: Dictionary = _shape.fuselage
+	var w0: Dictionary = _shape.wings[0]
+	if f.get("wing_radiators", false):
+		for side in [-1.0, 1.0]:
+			var x: float = side * (float(_fus(0.0)[0]) + 0.75)
+			var sec := _wing_sec(w0, absf(x), 1.0)
+			var le: Vector3 = sec[0]
+			var rad := BoxMesh.new()
+			rad.size = Vector3(0.45, 0.2, 1.1)
+			var ri := _add("Radiator", rad, null, "primary")
+			ri.position = Vector3(x, Derive.wing_y(w0, absf(x)) - float(sec[1]) * 0.07 - 0.1, le.z + float(sec[1]) * 0.5)
+			var mouth := BoxMesh.new()
+			mouth.size = Vector3(0.4, 0.15, 0.02)
+			var mo := _add("RadiatorMouth", mouth, null, "dark")
+			mo.position = ri.position + Vector3(0, 0, -0.56)
+	if _shape.has("hook"):
+		var h: Dictionary = _shape.hook
+		_hook = _node("Tailhook", h.pivot)
+		var l: float = h.len
+		_add("HookRod", MB.tube(PackedVector3Array([Vector3(0, 0, -0.05), Vector3(0, 0, l - 0.1)]), 0.03, 6).commit(true), _hook, "dark")
+		_add("HookShoe", MB.tube(PackedVector3Array([Vector3(0, 0.02, l - 0.15), Vector3(0, -0.07, l), Vector3(0, 0.0, l + 0.1)]), 0.045, 6).commit(true), _hook, "trim")
+		_hook.basis = Basis(Vector3.RIGHT, deg_to_rad(-8.0))
+
+
 # ---------------------------------------------------------------- guns and markings
 
 func _build_guns_p(seg: int) -> void:
 	for g in spec.get("guns", []):
 		var p: Vector3 = g.pos
-		var body := PackedVector3Array([p + Vector3(0, 0, 0.75), p])
+		var body := PackedVector3Array([p + Vector3(0, 0, 0.75 if not _mono else 0.5), p])
 		_add("Gun", MB.tube(body, 0.045, maxi(seg / 6, 6)).commit(true), null, "dark")
 		var muzzle := PackedVector3Array([p, p + Vector3(0, 0, -0.12)])
 		_add("Muzzle", MB.tube(muzzle, 0.02, 6).commit(true), null, "black")
@@ -614,6 +928,37 @@ func _mark(ins: String, pos: Vector3, b: Basis, r: float, n: int) -> void:
 				bi.position = Vector3(0, layer[3], 0)
 				bi.rotation = Vector3(0, rot, 0)
 		return
+	if ins == "jp":
+		var d := CylinderMesh.new()
+		d.top_radius = r * 0.85
+		d.bottom_radius = d.top_radius
+		d.height = 0.004
+		d.radial_segments = n
+		var di := _add("Hinomaru", d, root)
+		di.material_override = _mat(Color(0.75, 0.06, 0.06), 0.6, 0.0)
+		return
+	if ins == "us":
+		var blue := _mat(Color(0.08, 0.13, 0.35), 0.6, 0.0)
+		for side in [-1.0, 1.0]:
+			var bar := BoxMesh.new()
+			bar.size = Vector3(r * 0.95, 0.004, r * 0.45)
+			var bo := _add("BarOutline", bar, root)
+			bo.material_override = blue
+			bo.position = Vector3(side * r * 1.25, 0.0, 0)
+			var wb := BoxMesh.new()
+			wb.size = Vector3(r * 0.85, 0.004, r * 0.3)
+			var bi := _add("Bar", wb, root, "white")
+			bi.position = Vector3(side * r * 1.25, 0.003, 0)
+		var disc := CylinderMesh.new()
+		disc.top_radius = r
+		disc.bottom_radius = r
+		disc.height = 0.004
+		disc.radial_segments = n
+		var dd := _add("StarDisc", disc, root)
+		dd.material_override = blue
+		var star := _add("Star", _star_mesh(r * 0.95), root, "white")
+		star.position = Vector3(0, 0.004, 0)
+		return
 	if not INSIGNIA.has(ins):
 		return
 	var cols: Array = INSIGNIA[ins]
@@ -626,6 +971,28 @@ func _mark(ins: String, pos: Vector3, b: Basis, r: float, n: int) -> void:
 		var di := _add("Roundel", d, root)
 		di.material_override = _mat(cols[k], 0.6, 0.0)
 		di.position = Vector3(0, 0.003 * k, 0)
+
+
+## Flat five-pointed star in the XZ plane (both faces), first point toward -Z.
+func _star_mesh(r: float) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var c := Vector3(0, 0.002, 0)
+	var pts := []
+	for k in 10:
+		var a := -PI * 0.5 + TAU * k / 10.0
+		var rr := r if k % 2 == 0 else r * 0.38
+		pts.append(Vector3(cos(a) * rr, 0.002, sin(a) * rr))
+	for k in 10:
+		var a: Vector3 = pts[k]
+		var b: Vector3 = pts[(k + 1) % 10]
+		v.append_array([c, a, b, c, b, a])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in v:
+		st.add_vertex(p)
+	st.index()
+	st.generate_normals()
+	return st.commit()
 
 
 # ---------------------------------------------------------------- animation
@@ -644,6 +1011,9 @@ func _physics_process(delta: float) -> void:
 		pitch_in = plane.in_pitch
 		speed = plane.airspeed
 	var a_max := deg_to_rad(18.0)
+	if plane:
+		_set_surface("FlapL", plane.flaps * deg_to_rad(spec.flap_max_deg))
+		_set_surface("FlapR", plane.flaps * deg_to_rad(spec.flap_max_deg))
 	_set_surface("AileronR2", -ail * a_max)
 	_set_surface("AileronL2", ail * a_max)
 	# Pilot looks into the turn and up when pulling.

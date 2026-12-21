@@ -171,3 +171,15 @@ Spec check (fails a plane more than 10% off its published top or stall speed):
 Screenshots of every catalog plane (needs a renderer, e.g. xvfb-run):
 
     godot --path . -- --test-script=res://tools/tests/screenshot_planes.gd
+
+### WW2 (v0.3.1)
+
+Spitfire LF IX, P-51D Mustang, Bf 109 G-6, A6M2 Zero, F4U-4 Corsair. New in the framework: retractable gear (inward/outward/backward fold), flaps, sliding canopies, constant-speed propellers, supercharger critical altitude, gull wings, carrier hooks (Zero, Corsair), drop tanks and HVAR rockets. The spec test now measures climb as the rate of energy height (h + v²/2g), so phugoid oscillation in the test autopilot no longer biases it.
+
+| Plane | Top speed sim/pub (km/h) | Climb sim/pub (m/s) |
+|---|---|---|
+| Spitfire LF IX | 641 / 650 | 24.3 / 24.1 |
+| P-51D | 693 / 710 | 16.0 / 16.0 |
+| Bf 109 G-6 | 631 / 640 | 20.6 / 22.7 |
+| A6M2 Zero | 525 / 533 | 15.9 / 15.7 |
+| F4U-4 Corsair | 702 / 717 | 19.8 / 22.1 |

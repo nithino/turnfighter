@@ -23,6 +23,7 @@ const ERAS := [
 ## aircraft_derive.gd turns into full specs.
 const CATALOGS := [
 	preload("res://scripts/planes/ww1.gd"),
+	preload("res://scripts/planes/ww2.gd"),
 ]
 
 const Derive := preload("res://scripts/aircraft_derive.gd")

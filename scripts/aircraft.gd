@@ -77,6 +77,8 @@ var _ail_eff := 0.0
 var _rng := RandomNumberGenerator.new()
 var _hook_prev := Vector3.ZERO
 var on_carrier := false      ## wheels on a carrier deck
+var last_thrust := 0.0       ## N, for readouts and tests
+var last_drag := 0.0         ## N
 
 const HOOK_PIVOT := Vector3(0.0, -0.38, 3.6)
 const HOOK_LEN := 2.0
@@ -106,6 +108,13 @@ func set_plane(id: String) -> void:
 
 func mass() -> float:
 	return spec.mass_empty + fuel + store_mass
+
+
+## Final approach speed: 1.3 x stall with full flaps at the current weight.
+func approach_speed() -> float:
+	var cl_max: float = spec.get("cl_max", spec.cl0 + spec.cl_alpha * deg_to_rad(spec.stall_deg))
+	var flap_cl: float = spec.cl_flaps if spec.flap_notches.size() > 1 else 0.0
+	return 1.3 * sqrt(2.0 * mass() * 9.81 / (1.225 * spec.wing_area * (cl_max + flap_cl)))
 
 
 # ---------------------------------------------------------------- spawn
@@ -215,6 +224,14 @@ func _physics_process(delta: float) -> void:
 	_update_readouts(delta)
 
 
+## Engine power available at air density rho, as a fraction of rated power.
+## A supercharged engine keeps full power up to its critical altitude.
+func power_lapse(rho: float) -> float:
+	if spec.has("crit_alt_m"):
+		return minf(1.0, rho / _air_density(spec.crit_alt_m))
+	return rho / 1.225
+
+
 func _air_density(h: float) -> float:
 	return 1.225 * exp(-maxf(h, 0.0) / 8500.0)
 
@@ -275,18 +292,20 @@ func _step(dt: float) -> void:
 		var side_dir := b.x
 		force += lift_dir * (q * spec.wing_area * cl)
 		force += -vdir * (q * spec.wing_area * cd)
+		last_drag = q * spec.wing_area * cd
 		force += side_dir * (q * spec.wing_area * -spec.side_force * beta * 0.5)
 
 	# --- thrust (power-limited propeller, weaker in thin air)
 	var dens_ratio := rho / 1.225
 	var thrust := 0.0
 	if engine_running:
-		var p_avail: float = spec.power * power * dens_ratio
+		var p_avail: float = spec.power * power * power_lapse(rho)
 		var eta: float = spec.prop_efficiency
 		if spec.has("prop_eta_low"):
 			eta = lerpf(spec.prop_eta_low, eta, clampf((v - spec.prop_v_low) / (spec.prop_v_high - spec.prop_v_low), 0.0, 1.0))
 		thrust = minf(spec.static_thrust * power, eta * p_avail / maxf(v, 1.0))
 	force += -b.z * thrust
+	last_thrust = thrust
 
 	# --- control effectiveness and rotation (accelerations in rad/s^2)
 	var p_rate := -omega.z  # roll right +
@@ -420,7 +439,7 @@ func _surface(p: Vector3) -> float:
 ## World position of the tailhook tip.
 func hook_tip() -> Vector3:
 	var a := deg_to_rad(lerpf(HOOK_UP_DEG, HOOK_DOWN_DEG, hook))
-	var local := HOOK_PIVOT + Vector3(0.0, -sin(a), cos(a)) * HOOK_LEN
+	var local: Vector3 = spec.get("hook_pivot", HOOK_PIVOT) + Vector3(0.0, -sin(a), cos(a)) * spec.get("hook_len", HOOK_LEN)
 	return global_position + global_basis * local
 
 
