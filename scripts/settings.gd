@@ -6,27 +6,98 @@ extends Node
 ## - Holds test options the HUD changes (aircraft detail, render scale, extra planes).
 
 const OVERRIDE_PATH := "user://renderer_override.cfg"
+const SETTINGS_PATH := "user://settings.cfg"
+## Frame-rate limits offered in the menu (0 = no limit).
+const FPS_CAPS := [0, 60, 120, 144, 165, 240]
+const SHADOW_NAMES := ["Off", "Low", "High"]
 const LOG_PATH := "user://benchmark_log.txt"
 
 ## Placeholder aircraft detail presets, roughly matching the plan's triangle budgets.
 ## "segments" drives the radial resolution of the placeholder meshes.
+## Godot also builds automatic LODs for the big parts, so High and Ultra cost
+## much less once the plane is more than a few metres from the camera.
 const DETAIL_PRESETS := [
-	{"name": "Low (~9k tris)", "segments": 12},
-	{"name": "Normal (~22k tris)", "segments": 40},
-	{"name": "High (~90k tris)", "segments": 96},
+	{"name": "Low", "segments": 12},
+	{"name": "Normal", "segments": 32},
+	{"name": "High", "segments": 64},
+	{"name": "Ultra", "segments": 112},
 ]
 
-var detail_index := 1
+var detail_index := 2
 var render_scale := 1.0
 var metric_units := false     ## false = aviation units (knots, feet); true = km/h and metres
 var auto_rudder := true       ## assist: rudder cancels sideslip automatically
 var plane_id := "kestrel"     ## aircraft type the player flies (aircraft_data.gd)
+var vsync := false            ## off = frame rate is not tied to the monitor (needed for 120+ FPS on 60 Hz screens)
+var max_fps := 0              ## 0 = unlimited
+var shadows := 2              ## 0 off, 1 low, 2 high
+var show_fps := true          ## small FPS counter in the corner
 
 signal detail_changed
+signal graphics_changed
 
 
 func _ready() -> void:
 	_register_inputs()
+	load_settings()
+	apply_display()
+
+
+# ---------------------------------------------------------------- display / saved settings
+
+func apply_display() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = max_fps
+
+
+func toggle_vsync() -> void:
+	vsync = not vsync
+	apply_display()
+	save_settings()
+
+
+func cycle_fps_cap() -> void:
+	var i := FPS_CAPS.find(max_fps)
+	max_fps = FPS_CAPS[(i + 1) % FPS_CAPS.size()]
+	apply_display()
+	save_settings()
+
+
+func fps_cap_name() -> String:
+	return "Unlimited" if max_fps == 0 else str(max_fps)
+
+
+func cycle_shadows() -> void:
+	shadows = (shadows + 1) % SHADOW_NAMES.size()
+	graphics_changed.emit()
+	save_settings()
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "vsync", vsync)
+	cfg.set_value("display", "max_fps", max_fps)
+	cfg.set_value("display", "shadows", shadows)
+	cfg.set_value("display", "show_fps", show_fps)
+	cfg.set_value("display", "render_scale", render_scale)
+	cfg.set_value("display", "detail", detail_index)
+	cfg.set_value("flight", "metric_units", metric_units)
+	cfg.set_value("flight", "auto_rudder", auto_rudder)
+	cfg.save(SETTINGS_PATH)
+
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	vsync = cfg.get_value("display", "vsync", vsync)
+	max_fps = cfg.get_value("display", "max_fps", max_fps)
+	shadows = cfg.get_value("display", "shadows", shadows)
+	show_fps = cfg.get_value("display", "show_fps", show_fps)
+	render_scale = cfg.get_value("display", "render_scale", render_scale)
+	detail_index = clampi(cfg.get_value("display", "detail", detail_index), 0, DETAIL_PRESETS.size() - 1)
+	metric_units = cfg.get_value("flight", "metric_units", metric_units)
+	auto_rudder = cfg.get_value("flight", "auto_rudder", auto_rudder)
 
 
 # ---------------------------------------------------------------- input map
@@ -48,7 +119,9 @@ func _register_inputs() -> void:
 	_add_action("canopy", [KEY_O], null)
 	_add_action("hook", [KEY_K], null, JOY_BUTTON_X)
 	_add_action("release_store", [KEY_ENTER, KEY_KP_ENTER], null, JOY_BUTTON_LEFT_SHOULDER)
-	_add_action("next_plane", [KEY_N], null)
+	_add_action("next_plane", [KEY_M], null)
+	_add_action("fire_guns", [KEY_SPACE], null, JOY_BUTTON_RIGHT_SHOULDER)
+	_add_action("reset_targets", [KEY_N], null)
 	_add_action("reset_carrier", [KEY_Y], null)
 	_add_action("reset_approach", [KEY_J], null)
 	_add_action("trim_up", [KEY_BRACKETRIGHT], null, JOY_BUTTON_DPAD_RIGHT)
@@ -62,6 +135,7 @@ func _register_inputs() -> void:
 	_add_action("toggle_units", [KEY_U], null)
 	_add_action("pause", [KEY_P], null)
 	_add_action("menu", [KEY_ESCAPE], null, JOY_BUTTON_START)
+	_add_action("toggle_fps", [KEY_F2], null)
 
 
 func _add_action(action: String, keys: Array, axis, button := -1) -> void:
@@ -104,6 +178,7 @@ func toggle_renderer_and_restart() -> void:
 func cycle_detail() -> void:
 	detail_index = (detail_index + 1) % DETAIL_PRESETS.size()
 	detail_changed.emit()
+	save_settings()
 
 
 func detail_segments() -> int:

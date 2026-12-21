@@ -118,7 +118,7 @@ func _process(delta: float) -> void:
 			global_transform = Transform3D(Basis.looking_at(pos + _frame.y * 1.0 - cam_pos, _frame.y), cam_pos)
 		Mode.COCKPIT:
 			var eye: Vector3 = target.spec.pilot_eye
-			var b := t.basis * Basis(Vector3.UP, deg_to_rad(-look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch - 3.0))
+			var b := t.basis * Basis(Vector3.UP, deg_to_rad(-look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch - 10.0))
 			global_transform = Transform3D(b, pos + t.basis * eye)
 		Mode.ORBIT:
 			var b := Basis(Vector3.UP, deg_to_rad(-look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-look_pitch))

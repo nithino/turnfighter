@@ -41,7 +41,6 @@ const DEFAULTS := {
 	"agl_offset": 2.08,
 	"model": "kestrel",
 	"stores": [],
-	"guns": [],
 	"thrust_dry": 0.0,
 	"thrust_ab": 0.0,
 	"tsfc_dry": 2.27e-5,   ## kg/(N s), ~0.8 lb/lbf/h

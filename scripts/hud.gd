@@ -20,7 +20,14 @@ const HELP := """FLYING
   K                          tailhook down / up (carrier landings)
   Enter                      drop bombs / fire rockets / missiles
   Full throttle (100%)       afterburner on jets (AB on the HUD)
-  N                          next aircraft (Esc > Aircraft to pick)
+  M                          next aircraft (Esc > Aircraft to pick)
+
+COMBAT
+  Space (hold)               fire guns (gamepad RB, touch FIRE)
+  Ships: shoot them until they sink. Silos: armoured, so shoot
+  them while the hatch is open (or bomb them). Bunkers: shoot the
+  gun on the roof, then fly low inside the red ring (or land in
+  it) to capture. N puts all targets back.
 
 VIEW
   Right mouse + move         look around the plane
@@ -31,7 +38,7 @@ OTHER
   R  restart on the runway   T  start in the air
   Y  start on the carrier     J  carrier landing approach
   H  hide HUD   I  hide instruments   U  knots-feet / km/h-metres
-  P  pause   F3  performance   Esc  menu
+  P  pause   F2  FPS counter   F3  performance   Esc  menu
 
 FIRST FLIGHT
   1. Release brakes (they are on at the start: tap B).
@@ -76,7 +83,14 @@ var _detail_btn: Button
 var _units_btn: Button
 var _rudder_btn: Button
 var _scale_btn: Button
+var _vsync_btn: Button
+var _fpscap_btn: Button
+var _shadow_btn: Button
+var _fpsshow_btn: Button
+var _fps_label: Label
+var _fps_timer := 0.0
 var _fps_smooth := 60.0
+var _panel_wanted := true    ## user's I-key choice; the strip also hides in cockpit view (3D panel)
 
 
 func _ready() -> void:
@@ -99,6 +113,9 @@ func _ready() -> void:
 	_perf = _label(16)
 	_perf.position = Vector2(10, 8)
 	_perf.visible = false
+	_fps_label = _label(18)
+	_fps_label.position = Vector2(10, 8)
+	_fps_label.visible = Settings.show_fps
 	_hint = _label(15)
 	_place(_hint, Control.PRESET_TOP_RIGHT, -470, 8, -10, 60)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -163,10 +180,14 @@ func _build_menu() -> void:
 	_btn("Start on the carrier (Y)", func(): toggle_menu(); main.spawn_carrier())
 	_btn("Carrier landing approach (J)", func(): toggle_menu(); main.spawn_carrier_approach())
 	_btn("Controls and help", func(): _help.visible = not _help.visible)
-	_units_btn = _btn("", func(): Settings.metric_units = not Settings.metric_units; _refresh_menu())
-	_rudder_btn = _btn("", func(): Settings.auto_rudder = not Settings.auto_rudder; _refresh_menu())
+	_units_btn = _btn("", func(): Settings.metric_units = not Settings.metric_units; Settings.save_settings(); _refresh_menu())
+	_rudder_btn = _btn("", func(): Settings.auto_rudder = not Settings.auto_rudder; Settings.save_settings(); _refresh_menu())
 	_detail_btn = _btn("", func(): Settings.cycle_detail(); _refresh_menu())
-	_scale_btn = _btn("", func(): main.cycle_render_scale(); _refresh_menu())
+	_scale_btn = _btn("", func(): main.cycle_render_scale(); Settings.save_settings(); _refresh_menu())
+	_vsync_btn = _btn("", func(): Settings.toggle_vsync(); _refresh_menu())
+	_fpscap_btn = _btn("", func(): Settings.cycle_fps_cap(); _refresh_menu())
+	_shadow_btn = _btn("", func(): Settings.cycle_shadows(); _refresh_menu())
+	_fpsshow_btn = _btn("", func(): toggle_fps_counter(); _refresh_menu())
 	_btn("Change paint", func(): main.cycle_paint())
 	_btn("Add 5 traffic planes", func(): main.add_traffic(5))
 	_btn("Remove traffic", func(): main.clear_traffic())
@@ -206,7 +227,7 @@ func _build_hangar() -> void:
 	box.add_theme_constant_override("separation", 4)
 	scroll.add_child(box)
 	var title := Label.new()
-	title.text = "Choose your aircraft  (N: next plane)"
+	title.text = "Choose your aircraft  (M: next plane)"
 	title.add_theme_font_size_override("font_size", 20)
 	box.add_child(title)
 	for era in data.ERAS:
@@ -246,6 +267,10 @@ func _refresh_menu() -> void:
 	_rudder_btn.text = "Auto-rudder assist: " + ("ON" if Settings.auto_rudder else "OFF")
 	_detail_btn.text = "Aircraft detail: " + Settings.detail_name()
 	_scale_btn.text = "Render scale: %d%%" % int(Settings.render_scale * 100.0)
+	_vsync_btn.text = "VSync: " + ("ON (FPS = monitor rate)" if Settings.vsync else "OFF")
+	_fpscap_btn.text = "FPS limit: " + Settings.fps_cap_name()
+	_shadow_btn.text = "Shadows: " + Settings.SHADOW_NAMES[Settings.shadows]
+	_fpsshow_btn.text = "FPS counter (F2): " + ("ON" if Settings.show_fps else "OFF")
 
 
 func _build_help() -> void:
@@ -324,11 +349,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_hud"):
 		_hud.visible = not _hud.visible
 	elif event.is_action_pressed("toggle_panel"):
-		_panel.visible = not _panel.visible
+		_panel_wanted = not _panel_wanted
 	elif event.is_action_pressed("toggle_perf"):
 		_perf.visible = not _perf.visible
+	elif event.is_action_pressed("toggle_fps"):
+		toggle_fps_counter()
 	elif event.is_action_pressed("toggle_units"):
 		Settings.metric_units = not Settings.metric_units
+		Settings.save_settings()
 		flash("Units: " + ("km/h and metres" if Settings.metric_units else "knots and feet"))
 	elif event.is_action_pressed("next_plane"):
 		main.cycle_plane(1)
@@ -340,11 +368,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		main.spawn_carrier()
 	elif event.is_action_pressed("reset_approach"):
 		main.spawn_carrier_approach()
+	elif event.is_action_pressed("reset_targets") and main.combat:
+		main.combat.reset_targets()
+		flash("All targets are back")
 	if event is InputEventScreenTouch and not _touch_root.visible:
 		_touch_root.visible = true
 
 
 func _process(delta: float) -> void:
+	if _panel and main and main.camera:
+		_panel.visible = _panel_wanted and main.camera.mode != 1  # 1 = cockpit view
 	if _touch_root.visible:
 		main.input.touch_roll = _stick.value.x
 		main.input.touch_pitch = _stick.value.y
@@ -352,6 +385,14 @@ func _process(delta: float) -> void:
 	if _flash_time > 0.0:
 		_flash_time -= delta
 		_flash.modulate.a = clampf(_flash_time, 0.0, 1.0)
+	_fps_label.visible = Settings.show_fps and not _perf.visible
+	if _fps_label.visible:
+		_fps_timer -= delta
+		if _fps_timer <= 0.0:
+			_fps_timer = 0.25
+			var fps := Engine.get_frames_per_second()
+			_fps_label.text = "%d FPS" % fps
+			_fps_label.modulate = Color(0.4, 1.0, 0.4) if fps >= 115 else (Color(1.0, 0.9, 0.3) if fps >= 55 else Color(1.0, 0.35, 0.3))
 	if _perf.visible:
 		_fps_smooth = lerpf(_fps_smooth, 1.0 / maxf(delta, 0.0001), 0.05)
 		var vp := get_viewport().get_visible_rect().size
@@ -363,6 +404,11 @@ func _process(delta: float) -> void:
 			vp.x, vp.y, int(Settings.render_scale * 100.0),
 			Settings.current_renderer(), RenderingServer.get_video_adapter_name(),
 			_fmt(main.model_tris), main.traffic_count()]
+
+
+func toggle_fps_counter() -> void:
+	Settings.show_fps = not Settings.show_fps
+	Settings.save_settings()
 
 
 func _fmt(n: int) -> String:

@@ -16,6 +16,7 @@ const CameraRig := preload("res://scripts/camera_rig.gd")
 const AIPlane := preload("res://scripts/ai_plane.gd")
 const World := preload("res://scripts/world.gd")
 const Hud := preload("res://scripts/hud.gd")
+const Combat := preload("res://scripts/combat/combat.gd")
 
 var world
 var plane      ## aircraft.gd (flight model)
@@ -24,6 +25,7 @@ var stores     ## stores.gd (bombs, rockets, tanks)
 var input      ## player_input.gd
 var camera     ## camera_rig.gd
 var hud
+var combat     ## combat/combat.gd: guns, bullets, ships, silos, bunkers
 var traffic_root: Node3D
 var model_tris := 0
 var _smoke: CPUParticles3D
@@ -80,6 +82,13 @@ func _ready() -> void:
 	add_child(hud)
 	input.message.connect(hud.flash)
 	stores.message.connect(hud.flash)
+
+	combat = Combat.new()
+	combat.name = "Combat"
+	combat.world = world
+	combat.plane = plane
+	combat.hud = hud
+	add_child(combat)
 
 	_smoke = _make_smoke()
 	add_child(_smoke)
@@ -317,7 +326,7 @@ func _on_detail_changed() -> void:
 	model_tris = model.triangle_count()
 	for t in traffic_root.get_children():
 		var m = t.get_child(0)
-		m.segments = Settings.detail_segments()
+		m.segments = mini(Settings.detail_segments(), 32)
 		m.rebuild()
 
 
@@ -331,7 +340,7 @@ func add_traffic(n: int) -> void:
 		ai.speed = rng.randf_range(70, 100)
 		ai.angle = rng.randf() * TAU
 		var m := AircraftModel.new()
-		m.segments = Settings.detail_segments()
+		m.segments = mini(Settings.detail_segments(), 32)
 		m.idle_gear = 0.0
 		var pal: Array = PAINTS[rng.randi() % PAINTS.size()]
 		m.primary = pal[0]
