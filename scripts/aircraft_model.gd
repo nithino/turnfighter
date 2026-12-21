@@ -13,6 +13,7 @@ extends Node3D
 ## flaps, gear, canopy, rpm and wheel compression from it.
 
 const MB := preload("res://scripts/mesh_builder.gd")
+const StaticMerge := preload("res://scripts/static_merge.gd")
 
 @export var primary := Color(0.85, 0.12, 0.1)
 @export var secondary := Color(0.93, 0.93, 0.9)
@@ -165,6 +166,23 @@ func rebuild() -> void:
 	_build_gear(seg)
 	_build_details(seg)
 	_build_hook(seg)
+	# Everything that never moves (body, wings, tail, exhausts...) becomes a few
+	# meshes, one per material. Moving parts stay separate nodes.
+	var keep: Array = [_canopy_slide, _pilot, _prop, _beacon, _hook]
+	keep.append_array(_strobes)
+	for k in _surfaces:
+		keep.append(_surfaces[k][0])
+	for g in _gear:
+		keep.append(g.pivot)
+	StaticMerge.merge(self, keep, true, false)
+	# Inside each moving part, merge what moves together.
+	for part in [_canopy_slide, _pilot, _prop_blades, _hook]:
+		if part:
+			StaticMerge.merge(part, [], true, false)
+	for g in _gear:
+		StaticMerge.merge(g.wheel, [], true, false)
+		StaticMerge.merge(g.slider, [g.wheel], true, false)
+		StaticMerge.merge(g.pivot, [g.slider], true, false)
 
 
 func _add(n: String, mesh: Mesh, parent: Node3D = null, mat_key := "") -> MeshInstance3D:

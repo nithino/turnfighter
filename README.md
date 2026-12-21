@@ -102,7 +102,7 @@ that meet 300 m ahead. Tracers, sparks, splashes and explosions are all particle
 | Camera view | C | Right stick click |
 | Restart on runway / in the air | R / T | Back / - |
 | Menu / pause | Esc / P | Start |
-| HUD / instruments / units / performance | H / I / U / F3 | - |
+| HUD / instruments / units / FPS / performance | H / I / U / F2 / F3 | - |
 
 **First flight:** you start on runway 36 with the brakes on. Tap B to release them, hold
 Shift for full throttle, keep straight with Q/E, pull back gently (S) at about 85 kt,
@@ -172,6 +172,25 @@ scripts/combat/ship.gd     destroyers and patrol boats
 scripts/combat/silo.gd     missile silo with opening hatch and launches
 scripts/combat/bunker.gd   capturable bunker with roof gun and capture ring
 ```
+
+## Performance (target 120+ FPS on PC)
+
+- **VSync is off by default**, so the frame rate is not capped at the monitor's refresh
+  rate. Menu: VSync on/off, FPS limit (60 / 120 / 144 / 165 / 240 / unlimited), shadow
+  quality (Off / Low / High), render scale. Settings are saved to `user://settings.cfg`.
+- **FPS counter** in the top-left corner (F2), green at 115+ FPS. F3 shows draw calls,
+  triangles and VRAM.
+- Static parts are merged at load (`static_merge.gd`): the carrier went from 290 nodes to 32,
+  the plane from 112 to 57, the airfield from about 60 to 9. Trees are split into 1 km
+  chunks so off-screen and far chunks are culled. The gauges draw their dials once and
+  redraw only the needles. Birds and fish write their MultiMesh buffers in one go and
+  skip anything far from the camera.
+- Measured with software rendering at 1600x900: draw calls fell from 850-950 to 350-415,
+  and triangles per frame from 590k to 270k (air) and from 340k to 190k (carrier).
+- For the Blender models: Godot builds LODs for imported `.glb` meshes on its own
+  (Import tab > Meshes > Generate LODs), so a high-poly plane gets cheaper at a distance
+  with no extra code. Keep the moving parts (gear, flaps, canopy, prop) as separate
+  objects in Blender, and join everything else.
 
 ## Automated tests
 
