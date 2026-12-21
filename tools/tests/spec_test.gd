@@ -48,7 +48,7 @@ func _next_plane() -> void:
 	main.input.set_process_unhandled_input(false)
 	var p = main.plane
 	var pub: Dictionary = p.spec.published
-	vmax = pub.top_speed_kmh / 3.6
+	vmax = p.spec.top_speed_pub
 	vstall = pub.get("stall_kmh", 0.0) / 3.6
 	row = {"id": id, "name": p.spec.name}
 	_start_top_speed()

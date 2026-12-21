@@ -127,7 +127,7 @@ static func build(id: String, e: Dictionary) -> Dictionary:
 	s.wing_span = span
 	var ar := span * span / area
 	s.oswald = [0.8, 0.8, 0.9, 0.95][mini(n_wings, 3)]
-	s.cl_alpha = lift_slope(ar, n_wings, wings[0].get("sweep", 0.0))
+	s.cl_alpha = hd.get("cl_alpha", lift_slope(ar, n_wings, wings[0].get("sweep", 0.0)))
 	s.cl0 = hd.get("cl0", 0.05 if jet else 0.25)
 	var k_ind := 1.0 / (PI * ar * float(s.oswald))
 	var w := gross * G
@@ -158,6 +158,7 @@ static func build(id: String, e: Dictionary) -> Dictionary:
 	s.cd_gear = (0.022 if jet else 0.018) if retract else 0.0   # fixed gear drag is part of cd0
 	var h: float = pub.get("top_speed_alt_m", 0.0)
 	var vmax: float = pub.top_speed_kmh / 3.6 if pub.has("top_speed_kmh") else pub.top_mach * speed_of_sound(h)
+	s.top_speed_pub = vmax   # m/s, from km/h or Mach at the published altitude
 	var rho := air_density(h)
 	var q := 0.5 * rho * vmax * vmax
 	var cl := w / (q * area)
@@ -211,6 +212,7 @@ static func build(id: String, e: Dictionary) -> Dictionary:
 	s.gear_speed_limit = (minf(vmax * 0.75, 140.0) if jet else vmax * 0.75) if retract else 9999.0
 	if jet:
 		s.g_limit = hd.get("g_limit", 7.0)
+		s.tvc_power = hd.get("tvc_power", 0.0)
 	_after_drag(s, e, id, pub, sh, hd, wings, vmax, gross, span, jet)
 	return s
 

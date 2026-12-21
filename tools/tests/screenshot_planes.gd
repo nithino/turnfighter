@@ -18,7 +18,7 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var only := OS.get_environment("SHOT_ONLY")
 	for id in AircraftData.all_ids():
-		if AircraftData.get_plane(id).model == "parametric" and (only == "" or only == id):
+		if AircraftData.get_plane(id).model == "parametric" and (only == "" or id in only.split(",")):
 			ids.append(id)
 	_run.call_deferred()
 

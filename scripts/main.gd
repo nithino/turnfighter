@@ -223,6 +223,10 @@ func spawn_carrier_approach() -> void:
 	var start := touch - fwd * dist + Vector3.UP * (dist * tan(deg_to_rad(3.5)))
 	start.y = maxf(start.y, touch.y + 40.0)
 	plane.spawn_in_air(start, rad_to_deg(atan2(fwd.x, -fwd.z)), speed)
+	if plane.is_jet():
+		# Jets come back to the ship with about a third of their fuel (landing weight).
+		plane.fuel = plane.spec.fuel_max * 0.35
+		plane.velocity = plane.velocity.normalized() * plane.approach_speed()
 	plane.gear = 1.0
 	plane.gear_cmd_down = true
 	plane.flap_notch = plane.spec.flap_notches.size() - 1
