@@ -84,13 +84,28 @@ const HOOK_UP_DEG := -8.0      ## stowed: tucked up under the tail
 const HOOK_DOWN_DEG := 53.0    ## down: tip just touches the deck in a level attitude
 
 
+var store_mass := 0.0         ## bombs, rockets, tanks still attached (stores.gd)
+var store_drag := 0.0         ## extra drag coefficient from attached stores
+
+
 func _ready() -> void:
-	spec = AircraftData.get_plane(plane_id)
+	set_plane(plane_id)
+
+
+## Switch to another aircraft type (see aircraft_data.gd). Call a spawn_* after.
+func set_plane(id: String) -> void:
+	spec = AircraftData.get_plane(id)
+	plane_id = spec.id
 	fuel = spec.fuel_max
+	var n: int = spec.wheels.size()
+	wheel_compression.resize(n)
+	wheel_compression.fill(0.0)
+	wheel_spin.resize(n)
+	wheel_spin.fill(0.0)
 
 
 func mass() -> float:
-	return spec.mass_empty + fuel
+	return spec.mass_empty + fuel + store_mass
 
 
 # ---------------------------------------------------------------- spawn
@@ -98,14 +113,18 @@ func mass() -> float:
 ## Parked on the runway, engine idling, brakes on.
 func spawn_on_ground(pos: Vector3, heading_deg: float) -> void:
 	_reset_common()
-	var wheel: Dictionary = spec.wheels[1]
+	var wheel: Dictionary = spec.wheels[0] if spec.wheels[0].name.begins_with("Main") else spec.wheels[1]
 	var ground_clear: float = -(wheel.pos.y - wheel.radius)
-	global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-heading_deg)), pos + Vector3.UP * (ground_clear - 0.05))
+	# Tail-draggers sit nose-high on their main wheels and tail skid.
+	var pitch := deg_to_rad(spec.ground_pitch_deg)
+	var lift_main: float = (wheel.pos as Vector3).z * sin(pitch)
+	var b := Basis(Vector3.UP, deg_to_rad(-heading_deg)) * Basis(Vector3.RIGHT, pitch)
+	global_transform = Transform3D(b, pos + Vector3.UP * (ground_clear * cos(pitch) + lift_main - 0.05))
 	velocity = Vector3.ZERO
 	gear = 1.0
 	gear_cmd_down = true
-	flap_notch = 1
-	flaps = spec.flap_notches[1]
+	flap_notch = mini(1, spec.flap_notches.size() - 1)
+	flaps = spec.flap_notches[flap_notch]
 	throttle = 0.0
 	brakes = 1.0
 	on_ground = true
@@ -116,8 +135,8 @@ func spawn_in_air(pos: Vector3, heading_deg: float, speed: float) -> void:
 	_reset_common()
 	global_transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-heading_deg)), pos)
 	velocity = -global_basis.z * speed
-	gear = 0.0
-	gear_cmd_down = false
+	gear = 0.0 if spec.gear_retractable else 1.0
+	gear_cmd_down = not spec.gear_retractable
 	flap_notch = 0
 	flaps = 0.0
 	throttle = 0.7
@@ -150,6 +169,8 @@ func set_flap_notch(n: int) -> void:
 
 
 func toggle_gear() -> bool:
+	if not spec.gear_retractable:
+		return false  # fixed undercarriage
 	if gear_cmd_down and on_ground:
 		return false  # weight on wheels: the gear lever is locked
 	gear_cmd_down = not gear_cmd_down
@@ -160,8 +181,8 @@ func _update_systems(dt: float) -> void:
 	var flap_target: float = spec.flap_notches[flap_notch]
 	flaps = move_toward(flaps, flap_target, dt / 4.0)
 	gear = move_toward(gear, 1.0 if gear_cmd_down else 0.0, dt / spec.gear_time)
-	canopy = move_toward(canopy, 1.0 if canopy_cmd_open else 0.0, dt / 2.5)
-	hook = move_toward(hook, 1.0 if hook_cmd_down else 0.0, dt / 1.5)
+	canopy = move_toward(canopy, 1.0 if canopy_cmd_open and spec.has_canopy else 0.0, dt / 2.5)
+	hook = move_toward(hook, 1.0 if hook_cmd_down and spec.has_hook else 0.0, dt / 1.5)
 	if hooked and not hook_cmd_down:
 		hooked = 0  # raising the hook drops the wire
 
@@ -244,7 +265,7 @@ func _step(dt: float) -> void:
 	var ge := clampf(agl / spec.wing_span, 0.0, 1.0)
 	k *= lerpf(0.55, 1.0, ge)
 	var cd: float = spec.cd0 + spec.cd_gear * gear + spec.cd_flaps * flaps + k * cl * cl + 1.1 * pow(sin(alpha), 2)
-	cd += canopy * 0.01
+	cd += canopy * 0.01 + store_drag
 
 	var force := Vector3.DOWN * m * G
 	if v > 0.5:
@@ -261,7 +282,10 @@ func _step(dt: float) -> void:
 	var thrust := 0.0
 	if engine_running:
 		var p_avail: float = spec.power * power * dens_ratio
-		thrust = minf(spec.static_thrust * power, spec.prop_efficiency * p_avail / maxf(v, 1.0))
+		var eta: float = spec.prop_efficiency
+		if spec.has("prop_eta_low"):
+			eta = lerpf(spec.prop_eta_low, eta, clampf((v - spec.prop_v_low) / (spec.prop_v_high - spec.prop_v_low), 0.0, 1.0))
+		thrust = minf(spec.static_thrust * power, eta * p_avail / maxf(v, 1.0))
 	force += -b.z * thrust
 
 	# --- control effectiveness and rotation (accelerations in rad/s^2)
@@ -275,10 +299,19 @@ func _step(dt: float) -> void:
 		_rud_eff = clampf(_rud_eff + beta * 6.0 + _ail_eff * 0.15, -1.0, 1.0)
 
 	var p_dot: float = spec.roll_power * _ail_eff * qn - spec.roll_damping * vn * p_rate - spec.dihedral_effect * beta * qn
-	var q_dot: float = spec.pitch_power * _elev_eff * qn - spec.pitch_stability * alpha * qn - spec.pitch_damping * vn * q_rate - 0.35 * flaps * qn
-	var r_dot: float = spec.yaw_power * _rud_eff * qn + spec.yaw_stability * beta * qn - spec.yaw_damping * vn * r_rate
+	# Propeller slipstream blows over the tail, so rudder and elevator work at
+	# low speed with the engine running (lets tail-draggers raise the tail and steer).
+	var qn_tail := maxf(qn, power * spec.prop_wash) if engine_running else qn
+	var q_dot: float = spec.pitch_power * _elev_eff * qn_tail - spec.pitch_stability * alpha * qn - spec.pitch_damping * vn * q_rate - 0.35 * flaps * qn
+	var r_dot: float = spec.yaw_power * _rud_eff * qn_tail + spec.yaw_stability * beta * qn - spec.yaw_damping * vn * r_rate
 	# Propeller torque / P-factor: pulls left at high power and low speed.
 	r_dot -= spec.torque_yaw * power * clampf(1.0 - v / 60.0, 0.0, 1.0) * (1.0 if engine_running else 0.0)
+	# Rotary engines (the whole engine spins): gyroscopic precession. Pulling
+	# the nose up swings it right; yawing right pushes the nose down.
+	if spec.gyro > 0.0:
+		var spin: float = spec.gyro * rpm / spec.rpm_max
+		q_dot -= spin * r_rate
+		r_dot += spin * q_rate
 	# Stall: ailerons lose bite, a wing drops toward the yaw, can enter a spin.
 	if stall_blend > 0.0:
 		p_dot *= 1.0 - 0.6 * stall_blend
@@ -299,8 +332,7 @@ func _step(dt: float) -> void:
 				force += wf[0]
 				torque += (wf[1] - global_position).cross(wf[0])
 	else:
-		for i in 3:
-			wheel_compression[i] = 0.0
+		wheel_compression.fill(0.0)
 
 	# --- tailhook and arresting wire
 	force += _hook_force(b, m, thrust)
@@ -356,16 +388,19 @@ func _wheel_force(w: Dictionary, i: int, b: Basis, dt: float) -> Array:
 	var fwd := -b.z
 	if w.steer:
 		var steer_amt: float = deg_to_rad(spec.max_steer_deg) * clampf(1.0 - (velocity - deck_v).length() / 40.0, 0.15, 1.0)
-		fwd = fwd.rotated(b.y, -in_yaw * steer_amt)
+		# A tail wheel or skid behind the centre of gravity steers the other way.
+		var dir := -1.0 if (w.pos as Vector3).z > 0.0 else 1.0
+		fwd = fwd.rotated(b.y, -in_yaw * steer_amt * dir)
 	fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
 	var lat := Vector3.UP.cross(fwd).normalized()
 	var v_long := pv.dot(fwd)
 	var v_lat := pv.dot(lat)
 	wheel_spin[i] += v_long / w.radius * dt
 
-	var mu_lat := 0.9
+	var skid: bool = w.get("skid", false)
+	var mu_lat := 0.6 if skid else 0.9
 	var f_lat := clampf(-v_lat * n * 2.5, -mu_lat * n, mu_lat * n)
-	var roll_res := 0.02
+	var roll_res := 0.3 if skid else 0.02
 	var brake_amt := brakes * 0.75 if w.brake else 0.0
 	var f_long := -clampf(v_long * 4.0, -1.0, 1.0) * (roll_res + brake_amt) * n
 	return [Vector3.UP * n + lat * f_lat + fwd * f_long, contact]
@@ -392,7 +427,7 @@ func hook_tip() -> Vector3:
 func _hook_force(b: Basis, m: float, thrust: float) -> Vector3:
 	var tip := hook_tip()
 	var carrier = world.get("carrier") if world else null
-	if carrier == null or hook < 0.95:
+	if carrier == null or hook < 0.95 or not spec.has_hook:
 		_hook_prev = tip
 		return Vector3.ZERO
 	if hooked == 0:
@@ -461,7 +496,7 @@ func _update_readouts(delta: float) -> void:
 	airspeed = velocity.length()
 	ias = airspeed * sqrt(_air_density(global_position.y) / 1.225)
 	altitude = global_position.y
-	agl = global_position.y - _surface(global_position) - 2.08
+	agl = global_position.y - _surface(global_position) - spec.agl_offset
 	vspeed = velocity.y
 	var fwd := -b.z
 	heading = fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)

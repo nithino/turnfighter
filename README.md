@@ -150,3 +150,24 @@ godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/car
 3. Blender models via MCP to replace the code-built aircraft.
 4. Multiplayer (LAN / direct connect first, using `get_state()` / `apply_state()`).
 5. Worlds: more airfields and scenery.
+
+## Aircraft roster (v0.3.0)
+
+Every plane is data. Hand-tuned specs live in `scripts/aircraft_data.gd` (the Kestrel);
+real planes live per era in `scripts/planes/*.gd` as *published figures* plus a *shape*
+description, and `scripts/aircraft_derive.gd` turns them into flight-model coefficients
+(drag solved from the real top speed, lift from the real stall speed, propeller
+efficiency from the real climb rate). `scripts/parametric_model.gd` builds the 3D model
+from the shape, with all moving parts animated. Pick a plane with Esc > Aircraft, or N.
+
+WW1: Sopwith Camel, Fokker Dr.I, SPAD S.XIII, Fokker D.VII, Nieuport 17. No brakes, no
+flaps, fixed gear with a tail skid; rotary engines have gyroscopic effects. Stores
+(Enter): Camel 4 x 25 lb Cooper bombs, Nieuport 8 Le Prieur rockets (`scripts/stores.gd`).
+
+Spec check (fails a plane more than 10% off its published top or stall speed):
+
+    godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/spec_test.gd
+
+Screenshots of every catalog plane (needs a renderer, e.g. xvfb-run):
+
+    godot --path . -- --test-script=res://tools/tests/screenshot_planes.gd
