@@ -14,13 +14,16 @@ const LOG_PATH := "user://benchmark_log.txt"
 
 ## Placeholder aircraft detail presets, roughly matching the plan's triangle budgets.
 ## "segments" drives the radial resolution of the placeholder meshes.
+## Godot also builds automatic LODs for the big parts, so High and Ultra cost
+## much less once the plane is more than a few metres from the camera.
 const DETAIL_PRESETS := [
-	{"name": "Low (~9k tris)", "segments": 12},
-	{"name": "Normal (~22k tris)", "segments": 40},
-	{"name": "High (~90k tris)", "segments": 96},
+	{"name": "Low", "segments": 12},
+	{"name": "Normal", "segments": 32},
+	{"name": "High", "segments": 64},
+	{"name": "Ultra", "segments": 112},
 ]
 
-var detail_index := 1
+var detail_index := 2
 var render_scale := 1.0
 var metric_units := false     ## false = aviation units (knots, feet); true = km/h and metres
 var auto_rudder := true       ## assist: rudder cancels sideslip automatically

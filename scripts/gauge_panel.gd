@@ -5,6 +5,11 @@ extends Control
 ## flaps, trim and G meter. Sits along the bottom of the screen.
 
 var plane  ## aircraft.gd
+## true = drawn into the 3D cockpit's instrument panel (SubViewport): gauges in
+## two rows of four, filling the whole viewport, with a painted panel behind.
+var cockpit_layout := false
+const COCKPIT_SIZE := Vector2i(1024, 420)
+const COCKPIT_PANEL := Color(0.13, 0.135, 0.14)
 
 const FACE := Color(0.07, 0.075, 0.08)
 const BEZEL := Color(0.22, 0.23, 0.25)
@@ -55,6 +60,43 @@ func _process(_delta: float) -> void:
 	_needle_layer.queue_redraw()
 
 
+## Gauge centres and radius for the cockpit layout, in viewport pixels.
+## aircraft_cockpit.gd uses the same numbers to put 3D bezels over the gauges.
+static func cockpit_slots() -> Dictionary:
+	var size := Vector2(COCKPIT_SIZE)
+	var r := size.y * 0.205
+	var step := r * 2.0 + r * 0.22
+	var x0 := r * 1.25
+	var rows := [size.y * 0.27, size.y * 0.73]
+	var centres := []
+	for row in 2:
+		for col in 4:
+			centres.append(Vector2(x0 + col * step, rows[row]))
+	return {"r": r, "centres": centres, "annunciators": Vector2(x0 + 4 * step - r * 0.85, size.y * 0.08)}
+
+
+func _draw_cockpit() -> void:
+	var size := get_viewport_rect().size
+	if _face:
+		_ci.draw_rect(Rect2(Vector2.ZERO, size), COCKPIT_PANEL)
+	var slots := cockpit_slots()
+	_r = slots.r
+	var c: Array = slots.centres
+	# Panel screws and placard lines for a bit of realism
+	for p in ([Vector2(14, 14), Vector2(size.x - 14, 14), Vector2(14, size.y - 14), Vector2(size.x - 14, size.y - 14)] if _face else []):
+		_ci.draw_circle(p, 6.0, Color(0.3, 0.3, 0.32))
+		_ci.draw_line(p - Vector2(4, 0), p + Vector2(4, 0), Color(0.1, 0.1, 0.1), 1.5)
+	_airspeed(c[0])
+	_attitude(c[1])
+	_altimeter(c[2])
+	_rpm(c[3])
+	_turn(c[4])
+	_heading(c[5])
+	_vsi(c[6])
+	_fuel(c[7])
+	_annunciators(slots.annunciators)
+
+
 func _draw_layer(ci: CanvasItem, face: bool) -> void:
 	_ci = ci
 	_face = face
@@ -63,6 +105,9 @@ func _draw_layer(ci: CanvasItem, face: bool) -> void:
 
 func _draw_panel() -> void:
 	if not plane:
+		return
+	if cockpit_layout:
+		_draw_cockpit()
 		return
 	var vp := get_viewport_rect().size
 	# Gauge radius scales with the screen height; 8 gauges in one row.
