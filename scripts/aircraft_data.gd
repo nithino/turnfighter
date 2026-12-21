@@ -6,9 +6,58 @@ extends RefCounted
 ## The flight model (aircraft.gd) reads these. The placeholder 3D model
 ## (aircraft_model.gd) is built around the same wheel positions.
 
+## Eras in the order the plane picker shows them.
+const ERAS := [
+	{"id": "trainer", "name": "Trainers"},
+	{"id": "ww1", "name": "World War One (1914-1918)"},
+	{"id": "interwar", "name": "Between the wars (1919-1938)"},
+	{"id": "ww2", "name": "World War Two (1939-1945)"},
+	{"id": "early_jet", "name": "Early jets and Korea (1944-1955)"},
+	{"id": "cold_war", "name": "Cold War (1955-1990)"},
+	{"id": "modern", "name": "Modern (1990-today)"},
+	{"id": "airliner", "name": "Airliners"},
+	{"id": "helicopter", "name": "Helicopters"},
+]
+
+## Catalog files: each holds PLANES (entries with "published" + "shape") that
+## aircraft_derive.gd turns into full specs.
+const CATALOGS := [
+	preload("res://scripts/planes/ww1.gd"),
+	preload("res://scripts/planes/ww2.gd"),
+	preload("res://scripts/planes/cold_war.gd"),
+]
+
+const Derive := preload("res://scripts/aircraft_derive.gd")
+
+## Defaults for keys older hand-tuned specs do not set.
+const DEFAULTS := {
+	"engine_type": "inline",
+	"gyro": 0.0,
+	"prop_wash": 0.0,
+	"gear_retractable": true,
+	"has_canopy": true,
+	"has_hook": true,
+	"ground_pitch_deg": 0.0,
+	"agl_offset": 2.08,
+	"model": "kestrel",
+	"stores": [],
+	"thrust_dry": 0.0,
+	"thrust_ab": 0.0,
+	"tsfc_dry": 2.27e-5,   ## kg/(N s), ~0.8 lb/lbf/h
+	"tsfc_ab": 5.7e-5,     ## ~2.0 lb/lbf/h for the reheat part
+	"cd_wave": 0.0,
+	"mach_crit": 0.85,
+	"g_limit": 0.0,
+}
+
+## Hand-tuned planes (full specs).
 const PLANES := {
 	"kestrel": {
 		"name": "Kestrel T-1",
+		"era": "trainer",
+		"year": 2026,
+		"country": "Fictional",
+		"role": "Trainer-fighter",
 		"description": "Single-engine piston trainer-fighter. Tricycle gear, 4-notch flaps.",
 		"mass_empty": 2650.0,
 		"fuel_max": 420.0,            ## kg (about 580 litres of avgas)
@@ -80,5 +129,56 @@ const PLANES := {
 }
 
 
+static var _cache := {}
+
+
+## Full spec of a plane (hand-tuned or derived from its catalog entry).
 static func get_plane(id: String) -> Dictionary:
-	return PLANES.get(id, PLANES["kestrel"])
+	if _cache.has(id):
+		return _cache[id]
+	var spec := {}
+	if PLANES.has(id):
+		spec = PLANES[id].duplicate(true)
+		spec.id = id
+	else:
+		for cat in CATALOGS:
+			if cat.PLANES.has(id):
+				spec = Derive.build(id, cat.PLANES[id])
+				spec.era = cat.ERA
+				break
+	if spec.is_empty():
+		push_warning("Unknown plane '%s', using the Kestrel" % id)
+		return get_plane("kestrel")
+	for k in DEFAULTS:
+		if not spec.has(k):
+			spec[k] = DEFAULTS[k]
+	_cache[id] = spec
+	return spec
+
+
+## Every plane id, grouped by era in ERAS order.
+static func all_ids() -> Array:
+	var out := []
+	for era in ERAS:
+		out.append_array(ids_in_era(era.id))
+	return out
+
+
+static func ids_in_era(era: String) -> Array:
+	var out := []
+	for id in PLANES:
+		if PLANES[id].get("era", "") == era:
+			out.append(id)
+	for cat in CATALOGS:
+		if cat.ERA == era:
+			var ids: Array = cat.PLANES.keys()
+			ids.sort_custom(func(a, b): return cat.PLANES[a].get("year", 0) < cat.PLANES[b].get("year", 0))
+			out.append_array(ids)
+	return out
+
+
+static func era_name(era: String) -> String:
+	for e in ERAS:
+		if e.id == era:
+			return e.name
+	return era

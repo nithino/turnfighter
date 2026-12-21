@@ -26,7 +26,7 @@ const SEA_FLOOR := -40.0
 
 const WATER_LEVEL := 0.0
 const FIELD_ELEVATION := 10.0
-const RUNWAY_HALF := Vector2(22.0, 650.0)   ## half width, half length (m)
+const RUNWAY_HALF := Vector2(22.0, 1400.0)   ## half width, half length (m)
 
 
 func _ready() -> void:

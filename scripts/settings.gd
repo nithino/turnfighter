@@ -27,6 +27,7 @@ var detail_index := 2
 var render_scale := 1.0
 var metric_units := false     ## false = aviation units (knots, feet); true = km/h and metres
 var auto_rudder := true       ## assist: rudder cancels sideslip automatically
+var plane_id := "kestrel"     ## aircraft type the player flies (aircraft_data.gd)
 var vsync := false            ## off = frame rate is not tied to the monitor (needed for 120+ FPS on 60 Hz screens)
 var max_fps := 0              ## 0 = unlimited
 var shadows := 2              ## 0 off, 1 low, 2 high
@@ -117,6 +118,8 @@ func _register_inputs() -> void:
 	_add_action("flaps_up", [KEY_V], null, JOY_BUTTON_DPAD_UP)
 	_add_action("canopy", [KEY_O], null)
 	_add_action("hook", [KEY_K], null, JOY_BUTTON_X)
+	_add_action("release_store", [KEY_ENTER, KEY_KP_ENTER], null, JOY_BUTTON_LEFT_SHOULDER)
+	_add_action("next_plane", [KEY_M], null)
 	_add_action("fire_guns", [KEY_SPACE], null, JOY_BUTTON_RIGHT_SHOULDER)
 	_add_action("reset_targets", [KEY_N], null)
 	_add_action("reset_carrier", [KEY_Y], null)

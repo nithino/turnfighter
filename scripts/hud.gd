@@ -18,6 +18,9 @@ const HELP := """FLYING
   [ / ]                      elevator trim
   O                          open / close canopy
   K                          tailhook down / up (carrier landings)
+  Enter                      drop bombs / fire rockets / missiles
+  Full throttle (100%)       afterburner on jets (AB on the HUD)
+  M                          next aircraft (Esc > Aircraft to pick)
 
 COMBAT
   Space (hold)               fire guns (gamepad RB, touch FIRE)
@@ -42,6 +45,11 @@ FIRST FLIGHT
   2. Full throttle (hold Shift). Keep straight with Q / E.
   3. At about 85 kt / 160 km/h pull back gently (S).
   4. Climb, then press G for gear up and V to raise flaps.
+  WW1 planes: no brakes or flaps, fixed gear. Push the stick
+  forward to lift the tail, lift off at ~45 kt.
+  Jets: one notch of flaps, full throttle for afterburner,
+  rotate at ~150 kt. Engines spool slowly: plan ahead.
+  The F-14's wings sweep back by themselves as you speed up.
   Landing: slow to ~110 kt, gear down (G), full flaps (F x3),
   aim for the runway at ~85 kt, gently raise the nose just before touchdown.
 
@@ -166,6 +174,7 @@ func _build_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_box.add_child(title)
 	_btn("Resume", func(): toggle_menu())
+	_plane_btn = _btn("", func(): _hangar.visible = not _hangar.visible; _help.visible = false)
 	_btn("Restart on runway (R)", func(): toggle_menu(); main.spawn_runway())
 	_btn("Start in the air (T)", func(): toggle_menu(); main.spawn_air())
 	_btn("Start on the carrier (Y)", func(): toggle_menu(); main.spawn_carrier())
@@ -199,7 +208,61 @@ func _btn(text: String, cb: Callable) -> Button:
 	return b
 
 
+var _plane_btn: Button
+var _hangar: PanelContainer
+
+
+## Aircraft picker: every plane grouped by era, with its year, country and a
+## short description. Choosing one restarts on the runway.
+func _build_hangar() -> void:
+	var data := load("res://scripts/aircraft_data.gd")
+	_hangar = PanelContainer.new()
+	_root.add_child(_hangar)
+	_place(_hangar, Control.PRESET_CENTER_LEFT, 20, -330, 600, 330)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_hangar.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+	scroll.add_child(box)
+	var title := Label.new()
+	title.text = "Choose your aircraft  (M: next plane)"
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+	for era in data.ERAS:
+		var ids: Array = data.ids_in_era(era.id)
+		if ids.is_empty():
+			continue
+		var head := Label.new()
+		head.text = era.name
+		head.add_theme_font_size_override("font_size", 17)
+		head.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+		box.add_child(head)
+		for id in ids:
+			var sp: Dictionary = data.get_plane(id)
+			var b := Button.new()
+			b.text = "%s  (%s, %s)" % [sp.name, sp.get("year", ""), sp.get("country", "")]
+			b.tooltip_text = sp.get("description", "")
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.custom_minimum_size = Vector2(540, 34)
+			b.focus_mode = Control.FOCUS_NONE
+			b.pressed.connect(func(): _hangar.visible = false; toggle_menu(); main.select_plane(id))
+			box.add_child(b)
+			var d := Label.new()
+			d.text = "    " + sp.get("description", "")
+			d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			d.custom_minimum_size = Vector2(540, 0)
+			d.add_theme_font_size_override("font_size", 13)
+			d.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+			box.add_child(d)
+	_hangar.visible = false
+
+
 func _refresh_menu() -> void:
+	if not _hangar:
+		_build_hangar()
+	_plane_btn.text = "Aircraft: " + main.plane.spec.name
 	_units_btn.text = "Units: " + ("km/h and metres" if Settings.metric_units else "knots and feet")
 	_rudder_btn.text = "Auto-rudder assist: " + ("ON" if Settings.auto_rudder else "OFF")
 	_detail_btn.text = "Aircraft detail: " + Settings.detail_name()
@@ -225,6 +288,8 @@ func toggle_menu() -> void:
 	_menu.visible = not _menu.visible
 	if not _menu.visible:
 		_help.visible = false
+		if _hangar:
+			_hangar.visible = false
 	get_tree().paused = _menu.visible
 	_pause_label.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -293,6 +358,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.metric_units = not Settings.metric_units
 		Settings.save_settings()
 		flash("Units: " + ("km/h and metres" if Settings.metric_units else "knots and feet"))
+	elif event.is_action_pressed("next_plane"):
+		main.cycle_plane(1)
 	elif event.is_action_pressed("reset_plane"):
 		main.spawn_runway()
 	elif event.is_action_pressed("reset_air"):

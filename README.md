@@ -257,3 +257,51 @@ godot --fixed-fps 120 --path . -- --test-script=res://tools/shots/combat_shots.g
 3. Blender models via MCP to replace the code-built aircraft.
 4. Multiplayer (LAN / direct connect first, using `get_state()` / `apply_state()`).
 5. Worlds: more airfields and scenery.
+
+## Aircraft roster (v0.3.0)
+
+Every plane is data. Hand-tuned specs live in `scripts/aircraft_data.gd` (the Kestrel);
+real planes live per era in `scripts/planes/*.gd` as *published figures* plus a *shape*
+description, and `scripts/aircraft_derive.gd` turns them into flight-model coefficients
+(drag solved from the real top speed, lift from the real stall speed, propeller
+efficiency from the real climb rate). `scripts/parametric_model.gd` builds the 3D model
+from the shape, with all moving parts animated. Pick a plane with Esc > Aircraft, or N.
+
+WW1: Sopwith Camel, Fokker Dr.I, SPAD S.XIII, Fokker D.VII, Nieuport 17. No brakes, no
+flaps, fixed gear with a tail skid; rotary engines have gyroscopic effects. Stores
+(Enter): Camel 4 x 25 lb Cooper bombs, Nieuport 8 Le Prieur rockets (`scripts/stores.gd`).
+
+Spec check (fails a plane more than 10% off its published top or stall speed):
+
+    godot --headless --fixed-fps 120 --path . -- --test-script=res://tools/tests/spec_test.gd
+
+Screenshots of every catalog plane (needs a renderer, e.g. xvfb-run):
+
+    godot --path . -- --test-script=res://tools/tests/screenshot_planes.gd
+
+### WW2 (v0.3.1)
+
+Spitfire LF IX, P-51D Mustang, Bf 109 G-6, A6M2 Zero, F4U-4 Corsair. New in the framework: retractable gear (inward/outward/backward fold), flaps, sliding canopies, constant-speed propellers, supercharger critical altitude, gull wings, carrier hooks (Zero, Corsair), drop tanks and HVAR rockets. The spec test now measures climb as the rate of energy height (h + v²/2g), so phugoid oscillation in the test autopilot no longer biases it.
+
+| Plane | Top speed sim/pub (km/h) | Climb sim/pub (m/s) |
+|---|---|---|
+| Spitfire LF IX | 641 / 650 | 24.3 / 24.1 |
+| P-51D | 693 / 710 | 16.0 / 16.0 |
+| Bf 109 G-6 | 631 / 640 | 20.6 / 22.7 |
+| A6M2 Zero | 525 / 533 | 15.9 / 15.7 |
+| F4U-4 Corsair | 702 / 717 | 19.8 / 22.1 |
+
+### Cold War jets (v0.4.0)
+
+MiG-21bis, F-4E Phantom II, F-14A Tomcat, F-16C, Su-27, Jaguar IS. Jet engines (thrust lapse with density, ram effect, slow spool, afterburner above 97% throttle, TSFC fuel burn), Mach number with transonic/supersonic wave drag, g limiter, code-built jet models (`scripts/jet_model.gd`: intakes, nozzles with afterburner flame, twin fins, swing wings, tricycle gear) and guided missiles. Jets keep cd0 = 0.021 and fit the wave-drag peak to the published top speed. Runway is now 2.8 km.
+
+| Plane | Top speed sim/pub (km/h) |
+|---|---|
+| MiG-21bis | 2117 / 2175 |
+| F-4E | 2251 / 2301 |
+| F-14A | 2449 / 2515 |
+| F-16C | 2077 / 2124 |
+| Su-27 | 2456 / 2500 |
+| Jaguar IS | 1650 / 1699 |
+
+Climb rates are 50-90% of the published figures (those are light-weight maximums); the spec test reports them but does not fail on them.

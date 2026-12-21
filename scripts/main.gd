@@ -7,6 +7,10 @@ extends Node3D
 
 const Aircraft := preload("res://scripts/aircraft.gd")
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
+const ParametricModel := preload("res://scripts/parametric_model.gd")
+const JetModel := preload("res://scripts/jet_model.gd")
+const AircraftData := preload("res://scripts/aircraft_data.gd")
+const Stores := preload("res://scripts/stores.gd")
 const PlayerInput := preload("res://scripts/player_input.gd")
 const CameraRig := preload("res://scripts/camera_rig.gd")
 const AIPlane := preload("res://scripts/ai_plane.gd")
@@ -16,7 +20,8 @@ const Combat := preload("res://scripts/combat/combat.gd")
 
 var world
 var plane      ## aircraft.gd (flight model)
-var model      ## aircraft_model.gd (visuals)
+var model      ## aircraft_model.gd or parametric_model.gd (visuals)
+var stores     ## stores.gd (bombs, rockets, tanks)
 var input      ## player_input.gd
 var camera     ## camera_rig.gd
 var hud
@@ -41,16 +46,21 @@ func _ready() -> void:
 	world.name = "World"
 	add_child(world)
 
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--plane="):
+			Settings.plane_id = arg.get_slice("=", 1)
 	plane = Aircraft.new()
 	plane.name = "Player"
 	plane.world = world
+	plane.plane_id = Settings.plane_id
 	add_child(plane)
-	model = AircraftModel.new()
-	model.name = "Model"
-	model.plane = plane
-	model.segments = Settings.detail_segments()
-	plane.add_child(model)
-	model_tris = model.triangle_count()
+	_make_model()
+	stores = Stores.new()
+	stores.name = "Stores"
+	stores.plane = plane
+	stores.world = world
+	add_child(stores)
+	stores.load_out(model)
 
 	input = PlayerInput.new()
 	input.name = "PlayerInput"
@@ -71,6 +81,7 @@ func _ready() -> void:
 	hud.main = self
 	add_child(hud)
 	input.message.connect(hud.flash)
+	stores.message.connect(hud.flash)
 
 	combat = Combat.new()
 	combat.name = "Combat"
@@ -124,6 +135,44 @@ func _ready() -> void:
 		spawn_runway()
 
 
+# ---------------------------------------------------------------- aircraft
+
+func _make_model() -> void:
+	if model:
+		model.free()
+	if plane.spec.model != "parametric":
+		model = AircraftModel.new()
+	elif plane.spec.shape.get("kind", "") == "jet":
+		model = JetModel.new()
+	else:
+		model = ParametricModel.new()
+	model.name = "Model"
+	model.plane = plane
+	model.segments = Settings.detail_segments()
+	plane.add_child(model)
+	model_tris = model.triangle_count()
+	if camera:
+		camera.model = model
+		camera.snap()
+
+
+## Switch the player's aircraft type and restart on the runway.
+func select_plane(id: String) -> void:
+	Settings.plane_id = id
+	plane.set_plane(id)
+	_make_model()
+	stores.load_out(model)
+	spawn_runway()
+	hud.flash("%s (%s)" % [plane.spec.name, plane.spec.get("year", "")])
+
+
+## Next / previous plane in the picker order.
+func cycle_plane(step: int) -> void:
+	var ids := AircraftData.all_ids()
+	var i := ids.find(plane.plane_id)
+	select_plane(ids[posmod(i + step, ids.size())])
+
+
 # ---------------------------------------------------------------- spawning
 
 func spawn_runway() -> void:
@@ -138,7 +187,7 @@ func spawn_air() -> void:
 	_smoke.emitting = false
 	hud.hide_crash()
 	# 4 km south of the field, 450 m up, heading north toward runway 36.
-	plane.spawn_in_air(Vector3(0, 450, 4000), 0.0, 85.0)
+	plane.spawn_in_air(Vector3(0, 450, 4000), 0.0, minf(85.0, plane.spec.ref_speed * 1.05))
 	_after_spawn()
 	hud.flash("In the air, heading for runway 36")
 
@@ -154,7 +203,10 @@ func spawn_carrier() -> void:
 	plane.spawn_on_ground(t.origin, rad_to_deg(atan2(fwd.x, -fwd.z)))
 	plane.velocity = c.point_velocity(plane.global_position)
 	_after_spawn()
-	hud.flash("On the carrier. Full throttle with brakes on, then release B")
+	if plane.spec.wheels.any(func(w): return w.name == "Tail"):
+		hud.flash("On the carrier. Hold the stick back, full throttle, release B. Hold wings level against torque")
+	else:
+		hud.flash("On the carrier. Full throttle with brakes on, then release B")
 
 
 ## Lined up behind the carrier, gear, flaps and hook down, on a 3.5° glide path.
@@ -166,7 +218,7 @@ func spawn_carrier_approach() -> void:
 	var fwd: Vector3 = -c.global_basis.z
 	var touch: Vector3 = c.global_transform * Vector3(0, c.DECK_Y, 100.0)
 	# The ship moves while we fly in: aim at where the wires will be.
-	var speed := 44.0
+	var speed: float = plane.approach_speed()
 	var dist := 1800.0
 	var start := touch - fwd * dist + Vector3.UP * (dist * tan(deg_to_rad(3.5)))
 	start.y = maxf(start.y, touch.y + 40.0)
@@ -184,6 +236,7 @@ func spawn_carrier_approach() -> void:
 
 
 func _after_spawn() -> void:
+	stores.load_out(model)
 	plane.reset_physics_interpolation()
 	camera.snap()
 	world.reset_rings()

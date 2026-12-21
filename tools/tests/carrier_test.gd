@@ -10,6 +10,9 @@ var caught := 0
 var td := false
 var result := []
 var integ := 0.0
+var taildragger := false
+var rotate_v := 37.0
+var app_kt := 80.0
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -22,6 +25,10 @@ func _ready():
 	main.plane.hook_caught.connect(func(w): caught = w; print("HOOK CAUGHT wire ", w, " at t=", t))
 	main.plane.crashed.connect(func(r): print("CRASH: ", r))
 	get_tree().physics_frame.connect(_tick)
+	taildragger = main.plane.spec.wheels.any(func(w): return w.name == "Tail")
+	rotate_v = main.plane.approach_speed() / 1.3 * 1.15 if taildragger else 72.0 / 1.944
+	app_kt = main.plane.approach_speed() * 1.944
+	print("plane %s taildragger %s rotate %.0f kt approach %.0f kt" % [main.plane.spec.get("name", "?"), taildragger, rotate_v * 1.944, app_kt])
 
 func deck_local(p: Vector3) -> Vector3:
 	return main.world.carrier.global_transform.affine_inverse() * p
@@ -61,13 +68,22 @@ func _tick():
 			phase = "runup"
 			p.brakes = 1.0
 			p.throttle = 1.0
+			p.in_pitch = 1.0 if taildragger else 0.0  # stick back or it noses over
 		else:
 			phase = "roll"
 			p.brakes = 0.0
 			p.throttle = 1.0
-			p.in_yaw = clampf(-l.x * 0.3 + hdg_err * 0.05, -1, 1)
+			if taildragger:
+				# Tail-draggers are unstable on the ground: hold heading with rate damping, don't chase the centreline.
+				p.in_yaw = clampf(hdg_err * 0.3 + p.omega.y * 0.5, -1, 1)
+			else:
+				p.in_yaw = clampf(-l.x * 0.3 + hdg_err * 0.05, -1, 1)
+			p.in_roll = clampf(-p.bank_deg * 0.1 + p.omega.z * 0.3, -1, 1)  # hold wings level against torque
 			p.in_pitch = 0.0
-			if p.ias * 1.944 > 72:
+			if taildragger:
+				# Stick back to keep the tail planted, then ease forward to lift it.
+				p.in_pitch = 0.6 if p.ias < 15.0 else clampf((2.0 - p.pitch_deg) * 0.1, -0.6, 0.6)
+			if p.ias > rotate_v:
 				p.in_pitch = clampf((8.0 - p.pitch_deg) * 0.1, -1, 1)
 			if not p.on_ground:
 				phase = "airborne"
@@ -93,13 +109,16 @@ func _tick():
 		var ias = p.ias * 1.944
 		if not p.on_ground and not p.hooked:
 			phase = "approach"
-			var target_y: float = c.DECK_Y + 2.08 + maxf(dist, 0.0) * tan(deg_to_rad(3.5)) - 0.5
+			var target_y: float = c.DECK_Y + p.spec.agl_offset + maxf(dist, 0.0) * tan(deg_to_rad(3.5)) - 0.5
 			var closing: float = p.velocity.dot(fwd) - c.speed
 			var target_vs: float = clampf((target_y - l.y) * 0.25, -6, 3) - closing * tan(deg_to_rad(3.5))
 			if dist < 0: target_vs = -3.0
-			integ = clampf(integ + (target_vs - p.vspeed) * (1.0/120.0) * 0.02, -0.5, 0.5)
-			p.in_pitch = clampf((target_vs - p.vspeed) * 0.08 + 0.15 + integ, -1, 1)
-			p.throttle = clampf(p.throttle + (80 - ias) * 0.003, 0.0, 1.0)
+			# Cascade: sink-rate error -> pitch attitude, then a damped pitch hold.
+			# Gains are in attitude terms so they suit any plane's pitch authority.
+			integ = clampf(integ + (target_vs - p.vspeed) * (1.0/120.0) * 0.4, -8.0, 12.0)
+			var want_pitch := clampf(2.0 + (target_vs - p.vspeed) * 1.2 + integ, -10.0, 15.0)
+			p.in_pitch = clampf((want_pitch - p.pitch_deg) * 0.06 - p.omega.x * 0.8, -1, 1)
+			p.throttle = clampf(p.throttle + (app_kt - ias) * 0.003, 0.0, 1.0)
 		else:
 			phase = "trap" if p.hooked else "rollout"
 			p.throttle = 0.0 if p.hooked else 1.0
