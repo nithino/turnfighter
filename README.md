@@ -315,3 +315,19 @@ animate as elevons) and nozzles `tvc: true` with handling `tvc_power` (F-22 thru
 vectoring, strongest at low speed). Deltas use handling `cl_alpha` 3.4 for vortex
 lift. Carrier approaches start jets at 35% fuel. Known gap: the Rafale M approaches
 at about 165 kt (real: under 120 kt) because lift is linear with angle of attack.
+
+## Windows installer
+
+Free NSIS 3 script in `installer/turnfighter.nsi`. Per-user install (no admin prompt) to
+`%LOCALAPPDATA%\Programs\TurnFighter`, Start Menu + optional desktop shortcut, uninstaller
+in Settings > Apps. Saved settings in `%APPDATA%\Godot\app_userdata\TurnFighter` are kept.
+
+```
+godot --headless --export-release Windows builds/windows/TurnFighter.exe
+makensis -DVERSION=0.5.0 -DEXE=../builds/windows/TurnFighter.exe \
+  -DOUTFILE=../builds/TurnFighter-Setup-0.5.0.exe installer/turnfighter.nsi
+```
+
+`makensis` runs on Linux (`apt install nsis`), macOS (`brew install makensis`) or Windows.
+The installer is unsigned, so Windows SmartScreen shows "Windows protected your PC":
+click "More info" then "Run anyway".
