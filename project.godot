@@ -25,7 +25,7 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
-window/vsync/vsync_mode=1
+window/vsync/vsync_mode=0
 
 [input_devices]
 
