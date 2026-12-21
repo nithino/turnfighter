@@ -15,7 +15,7 @@ model needs.
   engine power (weaker at altitude), fuel burn, landing-gear springs with tyre grip,
   brakes and nose-wheel steering, crashes (ground, water, belly landing, hard landing).
   Optional auto-rudder assist (menu).
-- **Aircraft "Kestrel T-1"** (~22k triangles at Normal detail, ~90k at High): shaped
+- **Aircraft "Kestrel T-1"** (see "High-detail aircraft" below for v0.3): shaped
   fuselage, airfoil wings, moving ailerons, flaps (4 notches), elevators and rudder,
   sliding bubble canopy, pilot with helmet, visor and harness, retracting tricycle gear
   with working suspension and spinning wheels, 3-blade propeller with blur disc,
@@ -30,6 +30,47 @@ model needs.
   heading, pitch ladder and flight-path marker in cockpit view) and warnings
   (stall, pull up, gear, overspeed, flap speed, low fuel).
 - Landing rating on touchdown, auto-refuel when stopped with the throttle closed.
+
+## High-detail aircraft (v0.3)
+
+The Kestrel T-1 is rebuilt as a high-detail model, still made entirely in code (no art files,
+nothing to buy). Detail presets in the menu: Low ~17k, Normal ~39k, High ~84k (default),
+Ultra ~188k triangles. Big parts get automatic LODs (they drop triangles when small on
+screen) and parts that share a material are merged, so the plane draws with ~110 meshes
+instead of ~380.
+
+- **Surface** (`shaders/aircraft_paint.gdshader`): recessed panel lines, domed rivet rows,
+  airflow grime streaks, oily belly, exhaust soot behind the stacks, worn paint on leading
+  edges, non-slip walkways on the wing roots. Paint colours still change with `set_paint()`.
+- **Cockpit** (`scripts/aircraft_cockpit.gd`): real opening in the fuselage, tub with frames
+  and stringers, floor, bucket seat with cushions and headrest, **live 3D instrument panel**
+  (the gauges are drawn into the panel, with bezels, screws and glass), glare shield, compass,
+  switches, throttle quadrant, trim wheel, radios, circuit breakers, stick and rudder pedals.
+  In cockpit view the 2D gauge strip hides automatically and the camera looks slightly down
+  at the panel.
+- **Pilot**: helmet with visor and housing, ear cups, oxygen mask and hose, flight suit,
+  life vest, harness, gloves, boots, knee board.
+- **Exterior**: wing root fillets, fishtail exhausts, cowl flaps, carb scoop, cowl fasteners,
+  spinner backplate and blade cuffs, oil cooler, treaded tyres, hubs with bolts, brake discs
+  and callipers, oleos with torque links, drag braces and actuators, gear doors, nose-gear
+  clamshell doors, wheel wells, landing light (real spotlight), nav lights with lenses,
+  strobes, two beacons, blade antennas, GPS, fuel caps, formation lights, step, static wicks,
+  trim tabs, canopy with A-pillars, three bows, mirror and handles, registration letters,
+  roundels (decals: Forward+/Mobile only), NO STEP and RESCUE stencils.
+
+**Animated:** ailerons, elevators, rudder, flaps, elevator trim tabs, gear sequence (doors
+open first, then legs swing), suspension, wheel spin, nose-wheel steering, sliding canopy,
+tailhook, cowl flaps (open at low speed / high power), propeller and blur disc, exhaust glow
+with power, landing light with gear down, beacons and strobes, live gauges, stick, pedals,
+throttle and trim wheel, pilot's arms and legs following the controls (two-bone IK), head
+looking into turns, breathing, G pushing the pilot down, engine vibration (rough at idle) and
+stall buffet.
+
+Not possible in code alone (needs Blender + texture baking): sculpted cloth folds, baked
+ambient occlusion, painted textures and true wing flex. The Blender pipeline in the plan
+covers those.
+
+Check the model from all angles: `godot --path . -- --test-script=res://tools/model_shots.gd --shots=/tmp/shots`
 
 ## Sea, carrier and wildlife (M1.1)
 
@@ -123,8 +164,10 @@ scripts/main.gd            builds everything, spawning, crashes, refuelling, tra
 scripts/aircraft_data.gd   aircraft specs (add new free planes here)
 scripts/aircraft.gd        flight model + systems; get_state()/apply_state() for multiplayer
 scripts/player_input.gd    keyboard/gamepad/touch -> aircraft controls
-scripts/aircraft_model.gd  detailed placeholder aircraft + animation
-scripts/mesh_builder.gd    loft/tube/airfoil mesh helpers
+scripts/aircraft_model.gd  high-detail aircraft exterior + animation, part merging, LODs
+scripts/aircraft_cockpit.gd cockpit interior, live 3D panel, pilot with IK
+shaders/aircraft_paint.gdshader panel lines, rivets, grime, soot, walkways, wear
+scripts/mesh_builder.gd    loft/tube/lathe/airfoil mesh helpers
 scripts/camera_rig.gd      chase / cockpit / orbit camera with right-mouse look
 scripts/gauge_panel.gd     analog instrument panel
 scripts/flight_hud.gd      head-up display and warnings

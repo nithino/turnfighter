@@ -6,6 +6,10 @@ extends RefCounted
 
 var verts := PackedVector3Array()
 var idx := PackedInt32Array()
+## Added to every vertex when writing UV/UV2, so the paint shader gets the
+## position in aircraft space (UV = x, y and UV2.x = z) even for parts that sit
+## on a moving pivot. Set it to the pivot position for hinged parts.
+var uv_offset := Vector3.ZERO
 
 
 func add_vertex(v: Vector3) -> int:
@@ -85,7 +89,7 @@ func commit(closed := true, material: Material = null, flat := false) -> ArrayMe
 			var n := (c - a).cross(b - a).normalized()
 			fv.append_array([a, b, c])
 			fn.append_array([n, n, n])
-		return _make(fv, fn, PackedInt32Array(), material)
+		return _make(fv, fn, PackedInt32Array(), material, uv_offset)
 	var normals := PackedVector3Array()
 	normals.resize(out_v.size())
 	for i in range(0, out_i.size(), 3):
@@ -98,14 +102,24 @@ func commit(closed := true, material: Material = null, flat := false) -> ArrayMe
 		normals[out_i[i + 2]] += n
 	for i in normals.size():
 		normals[i] = normals[i].normalized() if normals[i].length_squared() > 0.0 else Vector3.UP
-	return _make(out_v, normals, out_i, material)
+	return _make(out_v, normals, out_i, material, uv_offset)
 
 
-func _make(v: PackedVector3Array, n: PackedVector3Array, i: PackedInt32Array, material: Material) -> ArrayMesh:
+func _make(v: PackedVector3Array, n: PackedVector3Array, i: PackedInt32Array, material: Material, off := Vector3.ZERO) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = v
 	arrays[Mesh.ARRAY_NORMAL] = n
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	uv.resize(v.size())
+	uv2.resize(v.size())
+	for k in v.size():
+		var p := v[k] + off
+		uv[k] = Vector2(p.x, p.y)
+		uv2[k] = Vector2(p.z, 0.0)
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
 	if i.size() > 0:
 		arrays[Mesh.ARRAY_INDEX] = i
 	var mesh := ArrayMesh.new()
@@ -113,6 +127,21 @@ func _make(v: PackedVector3Array, n: PackedVector3Array, i: PackedInt32Array, ma
 	if material:
 		mesh.surface_set_material(0, material)
 	return mesh
+
+
+## Copies a mesh into an ImporterMesh and lets Godot build automatic LODs, so a
+## very detailed part costs far fewer triangles when it is small on screen.
+static func with_lods(mesh: ArrayMesh, min_tris := 1500) -> ArrayMesh:
+	var tris := 0
+	for s in mesh.get_surface_count():
+		tris += mesh.surface_get_array_index_len(s) / 3
+	if tris < min_tris:
+		return mesh
+	var im := ImporterMesh.new()
+	for s in mesh.get_surface_count():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s), [], {}, mesh.surface_get_material(s))
+	im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
 
 
 # ---------------------------------------------------------------- shapes
@@ -193,3 +222,68 @@ static func airfoil_ring(c0: float, c1: float, t: float, camber: float, n: int) 
 			continue  # trailing edge: upper and lower meet
 		pts.append(p)
 	return pts
+
+
+## Tube with a radius per path point (arms, legs, hoses, struts that taper).
+static func tube_var(path: PackedVector3Array, radii: PackedFloat32Array, n: int, squash := Vector2.ONE) -> RefCounted:
+	var mb = load("res://scripts/mesh_builder.gd").new()
+	var rings := []
+	var prev_side := Vector3.ZERO
+	for k in path.size():
+		var fwd: Vector3
+		if k == 0:
+			fwd = path[1] - path[0]
+		elif k == path.size() - 1:
+			fwd = path[k] - path[k - 1]
+		else:
+			fwd = (path[k + 1] - path[k]).normalized() + (path[k] - path[k - 1]).normalized()
+		fwd = fwd.normalized()
+		var side: Vector3
+		if prev_side == Vector3.ZERO:
+			side = fwd.cross(Vector3.UP)
+			if side.length_squared() < 0.001:
+				side = fwd.cross(Vector3.RIGHT)
+		else:
+			# parallel transport: keep the ring from twisting along bends
+			side = prev_side - fwd * prev_side.dot(fwd)
+		side = side.normalized()
+		prev_side = side
+		var up := side.cross(fwd).normalized()
+		var ring := PackedVector3Array()
+		for i in n:
+			var a := float(i) / n * TAU
+			ring.append(path[k] + (side * cos(a) * squash.x + up * sin(a) * squash.y) * radii[k])
+		rings.append(mb.add_ring(ring))
+	for k in rings.size() - 1:
+		mb.bridge(rings[k], rings[k + 1], n)
+	mb.cap(rings[0], n, path[0], true)
+	mb.cap(rings[rings.size() - 1], n, path[path.size() - 1], false)
+	return mb
+
+
+## Surface of revolution. profile points are (radius, position along axis).
+## The profile is revolved around `axis` (X, Y or Z: 0, 1, 2) with n segments.
+## closed_loop joins the last profile point back to the first (tyres, rings).
+## radial(angle, k) can modulate the radius (tyre tread); pass Callable() for none.
+static func lathe(profile: PackedVector2Array, n: int, axis := 2, closed_loop := false, radial := Callable()) -> RefCounted:
+	var mb = load("res://scripts/mesh_builder.gd").new()
+	var rings := []
+	for k in profile.size():
+		var ring := PackedVector3Array()
+		for i in n:
+			var a := float(i) / n * TAU
+			var r: float = profile[k].x
+			if radial.is_valid():
+				r += radial.call(a, k)
+			var u := cos(a) * r
+			var v := sin(a) * r
+			var h: float = profile[k].y
+			match axis:
+				0: ring.append(Vector3(h, v, u))
+				1: ring.append(Vector3(u, h, v))
+				_: ring.append(Vector3(u, v, h))
+		rings.append(mb.add_ring(ring))
+	var last := profile.size() if closed_loop else profile.size() - 1
+	for k in last:
+		mb.bridge(rings[k], rings[(k + 1) % profile.size()], n)
+	return mb
