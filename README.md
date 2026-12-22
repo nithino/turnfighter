@@ -331,3 +331,10 @@ makensis -DVERSION=0.5.0 -DEXE=../builds/windows/TurnFighter.exe \
 `makensis` runs on Linux (`apt install nsis`), macOS (`brew install makensis`) or Windows.
 The installer is unsigned, so Windows SmartScreen shows "Windows protected your PC":
 click "More info" then "Run anyway".
+
+### Publishing a release
+
+GitHub Actions > "Windows release" > Run workflow. It exports the game, builds
+`TurnFighter-Setup-<version>.exe` and publishes it as release `v<version>`
+(version from `config/version` in `project.godot` unless typed). It stops if that
+release already exists, so bump `config/version` first.

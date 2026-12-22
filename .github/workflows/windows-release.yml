@@ -1,0 +1,87 @@
+# Builds the Windows installer and publishes it as a GitHub Release.
+# Run it from the Actions tab: "Windows release" > Run workflow.
+# The version comes from config/version in project.godot unless you type one.
+# It refuses to overwrite: if the tag already exists, the run fails.
+name: Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (blank = config/version from project.godot)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8-stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick version
+        id: ver
+        run: |
+          V="${{ inputs.version }}"
+          if [ -z "$V" ]; then
+            V=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "::error::Release v$V already exists. Bump config/version or type a new version."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Install Godot, export templates and NSIS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+          base=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          d="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$d" && unzip -q -j templates.tpz 'templates/windows_release_x86_64.exe' 'templates/version.txt' -d "$d"
+          rm templates.tpz godot.zip
+
+      - name: Export Windows build
+        run: |
+          ./godot --headless --import . || true
+          mkdir -p builds/windows
+          ./godot --headless --export-release Windows builds/windows/TurnFighter.exe
+          test -s builds/windows/TurnFighter.exe
+
+      - name: Build installer
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          makensis -V2 -DVERSION="$V" -DEXE=../builds/windows/TurnFighter.exe \
+            -DOUTFILE="../builds/TurnFighter-Setup-$V.exe" installer/turnfighter.nsi
+          sha256sum "builds/TurnFighter-Setup-$V.exe" | tee builds/SHA256.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          {
+            echo "Windows 10/11, 64-bit. Built from ${GITHUB_SHA::7} with Godot ${GODOT_VERSION} and NSIS."
+            echo
+            echo "Installs for your user only (no admin prompt). The installer is not code-signed, so"
+            echo "Windows SmartScreen shows \"Windows protected your PC\": click More info, then Run anyway."
+            echo
+            echo "SHA-256: $(cut -d' ' -f1 builds/SHA256.txt)"
+          } > notes.md
+          pre=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then pre="--prerelease"; fi
+          gh release create "v$V" "builds/TurnFighter-Setup-$V.exe" \
+            --target "$GITHUB_SHA" --title "TurnFighter $V for Windows" --notes-file notes.md $pre
