@@ -10,6 +10,13 @@ const SETTINGS_PATH := "user://settings.cfg"
 ## Frame-rate limits offered in the menu (0 = no limit).
 const FPS_CAPS := [0, 60, 120, 144, 165, 240]
 const SHADOW_NAMES := ["Off", "Low", "High"]
+## Graphics presets. Light is for PCs without a graphics card.
+## [name, shadows, render scale, aircraft detail]
+const GRAPHICS_PRESETS := [
+	["Light", 1, 0.7, 1],
+	["Balanced", 2, 1.0, 2],
+	["High", 2, 1.0, 2],
+]
 const LOG_PATH := "user://benchmark_log.txt"
 
 ## Placeholder aircraft detail presets, roughly matching the plan's triangle budgets.
@@ -31,6 +38,7 @@ var mouse_steer := true       ## the plane turns toward the mouse aim point (X)
 var plane_id := "kestrel"     ## aircraft type the player flies (aircraft_data.gd)
 var vsync := false            ## off = frame rate is not tied to the monitor (needed for 120+ FPS on 60 Hz screens)
 var max_fps := 0              ## 0 = unlimited
+var graphics := 1             ## index into GRAPHICS_PRESETS
 var shadows := 2              ## 0 off, 1 low, 2 high
 var show_fps := true          ## small FPS counter in the corner
 
@@ -74,8 +82,30 @@ func cycle_shadows() -> void:
 	save_settings()
 
 
+## Sets a preset and the options that belong to it. They can still be changed one by one.
+func set_graphics(level: int) -> void:
+	graphics = level
+	shadows = GRAPHICS_PRESETS[level][1]
+	render_scale = GRAPHICS_PRESETS[level][2]
+	get_viewport().scaling_3d_scale = render_scale
+	if detail_index != GRAPHICS_PRESETS[level][3]:
+		detail_index = GRAPHICS_PRESETS[level][3]
+		detail_changed.emit()
+	graphics_changed.emit()
+
+
+func cycle_graphics() -> void:
+	set_graphics((graphics + 1) % GRAPHICS_PRESETS.size())
+	save_settings()
+
+
+func graphics_name() -> String:
+	return GRAPHICS_PRESETS[graphics][0]
+
+
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("display", "graphics", graphics)
 	cfg.set_value("display", "vsync", vsync)
 	cfg.set_value("display", "max_fps", max_fps)
 	cfg.set_value("display", "shadows", shadows)
@@ -90,8 +120,17 @@ func save_settings() -> void:
 
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) != OK:
+	var found := cfg.load(SETTINGS_PATH) == OK
+	if not cfg.has_section_key("display", "graphics"):
+		# First start with presets: anything but a separate graphics card gets Light.
+		var card := RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU
+		set_graphics(1 if card else 0)
+		for key in ["shadows", "render_scale", "detail"]:
+			if cfg.has_section_key("display", key):
+				cfg.erase_section_key("display", key)
+	if not found:
 		return
+	graphics = clampi(cfg.get_value("display", "graphics", graphics), 0, GRAPHICS_PRESETS.size() - 1)
 	vsync = cfg.get_value("display", "vsync", vsync)
 	max_fps = cfg.get_value("display", "max_fps", max_fps)
 	shadows = cfg.get_value("display", "shadows", shadows)

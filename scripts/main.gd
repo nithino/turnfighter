@@ -109,6 +109,8 @@ func _ready() -> void:
 		if arg.begins_with("--detail="):
 			Settings.detail_index = clampi(int(arg.get_slice("=", 1)), 0, Settings.DETAIL_PRESETS.size() - 1)
 			_on_detail_changed()
+		elif arg.begins_with("--graphics="):
+			Settings.set_graphics(clampi(int(arg.get_slice("=", 1)), 0, Settings.GRAPHICS_PRESETS.size() - 1))
 		elif arg.begins_with("--traffic="):
 			add_traffic(int(arg.get_slice("=", 1)))
 		elif arg.begins_with("--scale="):

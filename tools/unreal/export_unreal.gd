@@ -292,7 +292,7 @@ func _wheel_nodes() -> Array:
 func _material_row(m: Material) -> Array:
 	if m is ShaderMaterial:
 		var c: Color = m.get_shader_parameter("paint")
-		return [c.r, c.g, c.b, 1.0, float(m.get_shader_parameter("roughness_base")), float(m.get_shader_parameter("metallic_base")), 0.0, 1]
+		return [c.r, c.g, c.b, 1.0, float(m.get_shader_parameter("roughness_base")), float(m.get_shader_parameter("metallic_base")), 0.0, 0 if m.shader == main.world.SURFACE_SHADER else 1]
 	if m is StandardMaterial3D:
 		var sm := m as StandardMaterial3D
 		if sm.albedo_texture is ViewportTexture:
@@ -461,11 +461,7 @@ func _export_world() -> void:
 	for iz in HEIGHT_CELLS + 1:
 		for ix in HEIGHT_CELLS + 1:
 			b.store_float(w.height_at(ix * step - half, iz * step - half))
-	var trees := []
-	for mmi in w.get_node("Trees").get_children():
-		var mm: MultiMesh = mmi.multimesh
-		for i in mm.instance_count:
-			trees.append(mm.get_instance_transform(i))
+	var trees: Array = w.tree_spots
 	b.store_32(trees.size())
 	for t in trees:
 		var s: float = t.basis.y.length()

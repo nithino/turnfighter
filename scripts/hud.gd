@@ -74,6 +74,7 @@ var _flash_time := 0.0
 var _crash: Label
 var _menu: PanelContainer
 var _menu_box: VBoxContainer
+var _menu_grid: GridContainer
 var _help: PanelContainer
 var _pause_label: Label
 var _touch_root: Control
@@ -87,6 +88,7 @@ var _mouse_btn: Button
 var _scale_btn: Button
 var _vsync_btn: Button
 var _fpscap_btn: Button
+var _graphics_btn: Button
 var _shadow_btn: Button
 var _fpsshow_btn: Button
 var _fps_label: Label
@@ -167,7 +169,7 @@ func _place(c: Control, preset: int, l: float, t: float, r: float, b: float) -> 
 func _build_menu() -> void:
 	_menu = PanelContainer.new()
 	_root.add_child(_menu)
-	_place(_menu, Control.PRESET_CENTER, -170, -300, 170, 300)
+	_place(_menu, Control.PRESET_CENTER, -330, -290, 330, 290)
 	_menu_box = VBoxContainer.new()
 	_menu_box.add_theme_constant_override("separation", 6)
 	_menu.add_child(_menu_box)
@@ -176,6 +178,12 @@ func _build_menu() -> void:
 	title.add_theme_font_size_override("font_size", 28)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_box.add_child(title)
+	# Two columns, so every button fits on a 720p screen.
+	_menu_grid = GridContainer.new()
+	_menu_grid.columns = 2
+	_menu_grid.add_theme_constant_override("h_separation", 8)
+	_menu_grid.add_theme_constant_override("v_separation", 6)
+	_menu_box.add_child(_menu_grid)
 	_btn("Resume", func(): toggle_menu())
 	_plane_btn = _btn("", func(): _hangar.visible = not _hangar.visible; _help.visible = false)
 	_btn("Restart on runway (R)", func(): toggle_menu(); main.spawn_runway())
@@ -186,6 +194,7 @@ func _build_menu() -> void:
 	_units_btn = _btn("", func(): Settings.metric_units = not Settings.metric_units; Settings.save_settings(); _refresh_menu())
 	_rudder_btn = _btn("", func(): Settings.auto_rudder = not Settings.auto_rudder; Settings.save_settings(); _refresh_menu())
 	_mouse_btn = _btn("", func(): Settings.mouse_steer = not Settings.mouse_steer; Settings.save_settings(); _refresh_menu())
+	_graphics_btn = _btn("", func(): Settings.cycle_graphics(); _refresh_menu())
 	_detail_btn = _btn("", func(): Settings.cycle_detail(); _refresh_menu())
 	_scale_btn = _btn("", func(): main.cycle_render_scale(); Settings.save_settings(); _refresh_menu())
 	_vsync_btn = _btn("", func(): Settings.toggle_vsync(); _refresh_menu())
@@ -208,7 +217,7 @@ func _btn(text: String, cb: Callable) -> Button:
 	b.add_theme_font_size_override("font_size", 17)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
-	_menu_box.add_child(b)
+	_menu_grid.add_child(b)
 	return b
 
 
@@ -270,6 +279,7 @@ func _refresh_menu() -> void:
 	_units_btn.text = "Units: " + ("km/h and metres" if Settings.metric_units else "knots and feet")
 	_rudder_btn.text = "Auto-rudder assist: " + ("ON" if Settings.auto_rudder else "OFF")
 	_mouse_btn.text = "Mouse steering (X): " + ("ON" if Settings.mouse_steer else "OFF")
+	_graphics_btn.text = "Graphics: " + Settings.graphics_name()
 	_detail_btn.text = "Aircraft detail: " + Settings.detail_name()
 	_scale_btn.text = "Render scale: %d%%" % int(Settings.render_scale * 100.0)
 	_vsync_btn.text = "VSync: " + ("ON (FPS = monitor rate)" if Settings.vsync else "OFF")

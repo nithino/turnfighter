@@ -210,7 +210,9 @@ func _build_panel(seg: int) -> void:
 		mat.emission_enabled = true
 		mat.emission_texture = _viewport.get_texture()
 		mat.emission = Color(1, 1, 1)
-		mat.emission_energy_multiplier = 0.35
+		mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY  # adding would wash the panel out to white
+		mat.emission_energy_multiplier = 0.6
+		mat.metallic_specular = 0.15
 	else:
 		mat.albedo_color = GaugePanel.COCKPIT_PANEL
 	face.material_override = mat
