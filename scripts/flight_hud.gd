@@ -4,6 +4,7 @@ extends Control
 
 var plane   ## aircraft.gd
 var camera: Camera3D
+var input   ## player_input.gd
 
 const HUD := Color(0.35, 1.0, 0.45, 0.9)
 const WARN := Color(1.0, 0.25, 0.2, 0.95)
@@ -47,6 +48,13 @@ func _draw() -> void:
 	var far_pt: Vector3 = t.origin + fwd * 2000.0
 	if not camera.is_position_behind(far_pt):
 		bore = camera.unproject_position(far_pt)
+	if input and input.mouse_steering() and camera.get("mode") != 2:
+		# White circle: where the mouse points. Small green circle: where the nose points.
+		var aim_pt: Vector3 = t.origin + input.aim.direction() * 2000.0
+		if not camera.is_position_behind(aim_pt):
+			draw_arc(camera.unproject_position(aim_pt), fs * 1.1, 0, TAU, 32, Color(1, 1, 1, 0.85), 2.0, true)
+		if not camera.is_position_behind(far_pt):
+			draw_arc(bore, fs * 0.35, 0, TAU, 16, HUD, 2.0, true)
 	# Pitch ladder and boresight only in the cockpit view (they would cover the plane outside).
 	var cockpit: bool = camera.get("mode") == 1
 	if not cockpit:

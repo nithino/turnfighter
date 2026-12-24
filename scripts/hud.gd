@@ -8,6 +8,7 @@ const TouchStick := preload("res://scripts/touch_stick.gd")
 const TouchButton := preload("res://scripts/touch_button.gd")
 
 const HELP := """FLYING
+  Mouse                      point where you want to fly (X: on / off)
   W / S  or  Up / Down      pitch (nose down / up)
   A / D  or  Left / Right   roll
   Q / E                      rudder (also steers on the ground)
@@ -82,6 +83,7 @@ var _slower
 var _detail_btn: Button
 var _units_btn: Button
 var _rudder_btn: Button
+var _mouse_btn: Button
 var _scale_btn: Button
 var _vsync_btn: Button
 var _fpscap_btn: Button
@@ -103,6 +105,7 @@ func _ready() -> void:
 	_hud = FlightHud.new()
 	_hud.plane = main.plane
 	_hud.camera = main.camera
+	_hud.input = main.input
 	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_hud)
 	_panel = GaugePanel.new()
@@ -119,7 +122,7 @@ func _ready() -> void:
 	_hint = _label(15)
 	_place(_hint, Control.PRESET_TOP_RIGHT, -470, 8, -10, 60)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint.text = "Esc: menu and controls   C: camera\nRight mouse + move: look around"
+	_hint.text = "Esc: menu and controls   C: camera\nMouse: steer   Right mouse + move: look around"
 	_hint.modulate = Color(1, 1, 1, 0.75)
 
 	_flash = _label(30)
@@ -182,6 +185,7 @@ func _build_menu() -> void:
 	_btn("Controls and help", func(): _help.visible = not _help.visible)
 	_units_btn = _btn("", func(): Settings.metric_units = not Settings.metric_units; Settings.save_settings(); _refresh_menu())
 	_rudder_btn = _btn("", func(): Settings.auto_rudder = not Settings.auto_rudder; Settings.save_settings(); _refresh_menu())
+	_mouse_btn = _btn("", func(): Settings.mouse_steer = not Settings.mouse_steer; Settings.save_settings(); _refresh_menu())
 	_detail_btn = _btn("", func(): Settings.cycle_detail(); _refresh_menu())
 	_scale_btn = _btn("", func(): main.cycle_render_scale(); Settings.save_settings(); _refresh_menu())
 	_vsync_btn = _btn("", func(): Settings.toggle_vsync(); _refresh_menu())
@@ -265,6 +269,7 @@ func _refresh_menu() -> void:
 	_plane_btn.text = "Aircraft: " + main.plane.spec.name
 	_units_btn.text = "Units: " + ("km/h and metres" if Settings.metric_units else "knots and feet")
 	_rudder_btn.text = "Auto-rudder assist: " + ("ON" if Settings.auto_rudder else "OFF")
+	_mouse_btn.text = "Mouse steering (X): " + ("ON" if Settings.mouse_steer else "OFF")
 	_detail_btn.text = "Aircraft detail: " + Settings.detail_name()
 	_scale_btn.text = "Render scale: %d%%" % int(Settings.render_scale * 100.0)
 	_vsync_btn.text = "VSync: " + ("ON (FPS = monitor rate)" if Settings.vsync else "OFF")
@@ -293,6 +298,7 @@ func toggle_menu() -> void:
 	get_tree().paused = _menu.visible
 	_pause_label.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	main.input.grab_mouse()  # does nothing while the menu is open
 	_refresh_menu()
 
 

@@ -125,6 +125,7 @@ that meet 300 m ahead. Tracers, sparks, splashes and explosions are all particle
 
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
+| Steer: the plane turns toward the white circle | Move the mouse (X: on / off) | - |
 | Pitch | W / S or Up / Down | Left stick |
 | Roll | A / D or Left / Right | Left stick |
 | Rudder / nose-wheel steering | Q / E | Right stick |
@@ -150,6 +151,10 @@ Shift for full throttle, keep straight with Q/E, pull back gently (S) at about 8
 then G (gear up) and V (flaps up) once climbing. To land: about 110 kt, gear down,
 full flaps (F three times), fly the approach at 85-90 kt and raise the nose just before
 the wheels touch.
+
+## Unreal Engine version
+
+A first Unreal Engine 5.9 version for Windows is in `unreal/`; see `unreal/README.md`.
 
 ## Run it
 

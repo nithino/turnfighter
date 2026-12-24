@@ -74,6 +74,7 @@ func _ready() -> void:
 	camera = CameraRig.new()
 	camera.target = plane
 	camera.model = model
+	camera.input = input
 	add_child(camera)
 	camera.make_current()
 
@@ -241,6 +242,7 @@ func spawn_carrier_approach() -> void:
 
 func _after_spawn() -> void:
 	stores.load_out(model)
+	input.reset()
 	plane.reset_physics_interpolation()
 	camera.snap()
 	world.reset_rings()

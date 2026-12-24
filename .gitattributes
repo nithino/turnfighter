@@ -2,3 +2,6 @@
 *.png binary
 *.glb binary
 *.blend binary
+*.bat text eol=crlf
+*.tfm binary
+*.bin binary

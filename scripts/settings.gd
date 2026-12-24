@@ -27,6 +27,7 @@ var detail_index := 2
 var render_scale := 1.0
 var metric_units := false     ## false = aviation units (knots, feet); true = km/h and metres
 var auto_rudder := true       ## assist: rudder cancels sideslip automatically
+var mouse_steer := true       ## the plane turns toward the mouse aim point (X)
 var plane_id := "kestrel"     ## aircraft type the player flies (aircraft_data.gd)
 var vsync := false            ## off = frame rate is not tied to the monitor (needed for 120+ FPS on 60 Hz screens)
 var max_fps := 0              ## 0 = unlimited
@@ -83,6 +84,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "detail", detail_index)
 	cfg.set_value("flight", "metric_units", metric_units)
 	cfg.set_value("flight", "auto_rudder", auto_rudder)
+	cfg.set_value("flight", "mouse_steer", mouse_steer)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -98,6 +100,7 @@ func load_settings() -> void:
 	detail_index = clampi(cfg.get_value("display", "detail", detail_index), 0, DETAIL_PRESETS.size() - 1)
 	metric_units = cfg.get_value("flight", "metric_units", metric_units)
 	auto_rudder = cfg.get_value("flight", "auto_rudder", auto_rudder)
+	mouse_steer = cfg.get_value("flight", "mouse_steer", mouse_steer)
 
 
 # ---------------------------------------------------------------- input map
@@ -126,6 +129,7 @@ func _register_inputs() -> void:
 	_add_action("reset_approach", [KEY_J], null)
 	_add_action("trim_up", [KEY_BRACKETRIGHT], null, JOY_BUTTON_DPAD_RIGHT)
 	_add_action("trim_down", [KEY_BRACKETLEFT], null, JOY_BUTTON_DPAD_LEFT)
+	_add_action("toggle_mouse_steer", [KEY_X], null)
 	_add_action("camera_next", [KEY_C], null, JOY_BUTTON_RIGHT_STICK)
 	_add_action("reset_plane", [KEY_R], null, JOY_BUTTON_BACK)
 	_add_action("reset_air", [KEY_T], null)
