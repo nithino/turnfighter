@@ -15,7 +15,7 @@ Unreal, so expect to fix some errors on the first build. What has been tested is
 - Sea with moving waves, and land with grass, rock, sand and snow, drawn by shaders
 - Aircraft paint with panel lines, rivets and grime
 - The island, airfield and 5,000 trees from the Godot game
-- Chase, cockpit and orbit cameras, a simple HUD, four graphics quality levels (F4)
+- Chase, cockpit and orbit cameras, a simple HUD, five graphics quality levels (F4)
 
 Not ported yet: guns, bombs, ships, silos, bunkers, the carrier, birds, sound, the live
 cockpit gauges, painted markings with textures or lettering, menus, touch controls.
@@ -34,8 +34,12 @@ cockpit gauges, painted markings with textures or lettering, menus, touch contro
 `Unreal-TurnFighter.bat play` runs the game in its own window.
 `Unreal-TurnFighter.bat package` makes a stand-alone build in `unreal/Packaged`.
 
-Epic recommends 32 GB of RAM and a graphics card with 8 GB of memory for the editor; Lumen
-needs an RTX 2000, RX 6000 or Arc card or newer. On a weaker PC press F4 for a lower quality.
+`Unreal-TurnFighter.bat light` runs it on a PC without a graphics card.
+
+Epic recommends 32 GB of RAM and a graphics card with 8 GB of memory. That is advice, not a
+hard limit. Lumen needs an RTX 2000, RX 6000 or Arc card or newer. With graphics built into
+the processor the game starts in Light: no Lumen, no volumetric clouds, simpler shadows, 60%
+resolution. Its speed on such a PC has not been measured.
 
 ## Controls
 

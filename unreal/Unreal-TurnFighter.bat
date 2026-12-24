@@ -1,6 +1,7 @@
 @echo off
 rem TurnFighter, Unreal version. Double-click to compile the game and open it in the editor.
 rem   Unreal-TurnFighter.bat play      compile, then run the game in its own window
+rem   Unreal-TurnFighter.bat light     the same, for a PC without a graphics card
 rem   Unreal-TurnFighter.bat package   make a stand-alone Windows build in unreal\Packaged
 setlocal
 set "VERSION=5.9"
@@ -23,6 +24,7 @@ call "%ENGINE%\Engine\Build\BatchFiles\Build.bat" TurnFighterUEEditor Win64 Deve
 if errorlevel 1 goto :failed
 
 if /i "%MODE%"=="play" goto :play
+if /i "%MODE%"=="light" goto :light
 if /i "%MODE%"=="package" goto :package
 start "" "%ENGINE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%"
 exit /b 0
@@ -31,6 +33,12 @@ exit /b 0
 call :materials
 if errorlevel 1 goto :failed
 start "" "%ENGINE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" -game -windowed -ResX=1600 -ResY=900
+exit /b 0
+
+:light
+call :materials
+if errorlevel 1 goto :failed
+start "" "%ENGINE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJECT%" -game -windowed -ResX=1280 -ResY=720 -dx11 -TFLight
 exit /b 0
 
 :package

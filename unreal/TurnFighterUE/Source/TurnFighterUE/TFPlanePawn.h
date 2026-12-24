@@ -54,6 +54,7 @@ private:
 	void SpawnAir();
 	void AfterSpawn();
 	void Say(const FString& Text);
+	void SetQuality(int32 Level);
 	void ReadButtons(APlayerController& PC);
 	void ReadStick(APlayerController& PC, float DeltaSeconds);
 	void StepPhysics(double Dt);
@@ -81,7 +82,7 @@ private:
 	int32 PlaneIndex = 0;
 	bool bMouseSteer = true, bShowHelp = true, bRefuelSaid = false;
 	double StickPitch = 0.0, StickRoll = 0.0, StickYaw = 0.0;
-	int32 QualityLevel = 3;
+	int32 QualityLevel = 4; // 0 = Light, for PCs without a graphics card
 
 	ETFView View = ETFView::Chase;
 	Tf::Xform Drawn;

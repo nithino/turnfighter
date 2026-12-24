@@ -7,7 +7,7 @@ public class TurnFighterUE : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] {
-			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent"
+			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent", "RHI"
 		});
 		// Core/ is plain C++ with no Unreal headers; it is also tested outside the engine.
 		PrivateIncludePaths.Add(ModuleDirectory);

@@ -4,7 +4,11 @@
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
+#include "RHI.h"
 #include "Scalability.h"
 #include "TFData.h"
 
@@ -33,6 +37,30 @@ double PadAxis(const APlayerController& PC, const FKey& Key)
 	const double V = PC.GetInputAnalogKeyState(Key);
 	return FMath::Abs(V) < 0.15 ? 0.0 : V;
 }
+
+void SetCVar(const TCHAR* Name, int32 Value)
+{
+	if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name))
+	{
+		Var->Set(Value, ECVF_SetByCode);
+	}
+}
+
+/** Graphics built into the processor have little or no memory of their own. */
+bool NeedsLightGraphics()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("TFLight")))
+	{
+		return true;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("TFFull")))
+	{
+		return false;
+	}
+	FTextureMemoryStats Stats;
+	RHIGetTextureMemoryStats(Stats);
+	return Stats.DedicatedVideoMemory >= 0 && Stats.DedicatedVideoMemory < 2500ll * 1024 * 1024;
+}
 } // namespace
 
 ATFPlanePawn::ATFPlanePawn()
@@ -50,6 +78,7 @@ ATFPlanePawn::ATFPlanePawn()
 void ATFPlanePawn::BeginPlay()
 {
 	Super::BeginPlay();
+	SetQuality(NeedsLightGraphics() ? 0 : 4);
 	Data = GetGameInstance()->GetSubsystem<UTFData>();
 	if (!Data || !Data->bReady)
 	{
@@ -64,6 +93,25 @@ void ATFPlanePawn::Say(const FString& Text)
 {
 	Message = Text;
 	MessageTime = 3.0f;
+}
+
+void ATFPlanePawn::SetQuality(int32 Level)
+{
+	QualityLevel = Level;
+	const bool bLight = Level == 0;
+	Scalability::FQualityLevels Levels;
+	Levels.SetFromSingleQualityLevel(FMath::Max(Level - 1, 0));
+	if (bLight)
+	{
+		Levels.ResolutionQuality = 60.0f; // draw fewer pixels and scale the picture up
+	}
+	Scalability::SetQualityLevels(Levels);
+	// Light drops the features that built-in graphics are too slow for.
+	SetCVar(TEXT("r.DynamicGlobalIlluminationMethod"), bLight ? 0 : 1); // Lumen
+	SetCVar(TEXT("r.ReflectionMethod"), bLight ? 0 : 1);
+	SetCVar(TEXT("r.Shadow.Virtual.Enable"), bLight ? 0 : 1);
+	SetCVar(TEXT("r.VolumetricCloud"), bLight ? 0 : 1);
+	SetCVar(TEXT("r.AntiAliasingMethod"), bLight ? 2 : 4); // TAA is cheaper than TSR
 }
 
 void ATFPlanePawn::SelectPlane(int32 Index)
@@ -167,11 +215,8 @@ void ATFPlanePawn::ReadButtons(APlayerController& PC)
 	}
 	if (Pressed(EKeys::F4))
 	{
-		QualityLevel = (QualityLevel + 1) % 4;
-		Scalability::FQualityLevels Levels;
-		Levels.SetFromSingleQualityLevel(QualityLevel);
-		Scalability::SetQualityLevels(Levels);
-		const TCHAR* Names[] = {TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic")};
+		SetQuality((QualityLevel + 1) % 5);
+		const TCHAR* Names[] = {TEXT("Light"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic")};
 		Say(FString::Printf(TEXT("Graphics: %s"), Names[QualityLevel]));
 	}
 	if (Flight.bCrashed)
