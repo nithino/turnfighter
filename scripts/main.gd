@@ -74,6 +74,7 @@ func _ready() -> void:
 	camera = CameraRig.new()
 	camera.target = plane
 	camera.model = model
+	camera.input = input
 	add_child(camera)
 	camera.make_current()
 
@@ -108,6 +109,8 @@ func _ready() -> void:
 		if arg.begins_with("--detail="):
 			Settings.detail_index = clampi(int(arg.get_slice("=", 1)), 0, Settings.DETAIL_PRESETS.size() - 1)
 			_on_detail_changed()
+		elif arg.begins_with("--graphics="):
+			Settings.set_graphics(clampi(int(arg.get_slice("=", 1)), 0, Settings.GRAPHICS_PRESETS.size() - 1))
 		elif arg.begins_with("--traffic="):
 			add_traffic(int(arg.get_slice("=", 1)))
 		elif arg.begins_with("--scale="):
@@ -241,6 +244,7 @@ func spawn_carrier_approach() -> void:
 
 func _after_spawn() -> void:
 	stores.load_out(model)
+	input.reset()
 	plane.reset_physics_interpolation()
 	camera.snap()
 	world.reset_rings()

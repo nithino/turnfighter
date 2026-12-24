@@ -125,6 +125,7 @@ that meet 300 m ahead. Tracers, sparks, splashes and explosions are all particle
 
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
+| Steer: the plane turns toward the white circle | Move the mouse (X: on / off) | - |
 | Pitch | W / S or Up / Down | Left stick |
 | Roll | A / D or Left / Right | Left stick |
 | Rudder / nose-wheel steering | Q / E | Right stick |
@@ -150,6 +151,10 @@ Shift for full throttle, keep straight with Q/E, pull back gently (S) at about 8
 then G (gear up) and V (flaps up) once climbing. To land: about 110 kt, gear down,
 full flaps (F three times), fly the approach at 85-90 kt and raise the nose just before
 the wheels touch.
+
+## Unreal Engine version
+
+A first Unreal Engine 5.9 version for Windows is in `unreal/`; see `unreal/README.md`.
 
 ## Run it
 
@@ -216,15 +221,24 @@ scripts/combat/silo.gd     missile silo with opening hatch and launches
 scripts/combat/bunker.gd   capturable bunker with roof gun and capture ring
 ```
 
+## Scenery
+
+`world.gd` builds the island, sea, trees and clouds; the look is in `shaders/` (`terrain`,
+`water`, `sky`, `cloud`, `tree`, `surface`). There are no texture files: one 512 px noise
+texture and a height map are made at start-up and shared by all of them.
+
 ## Performance (target 120+ FPS on PC)
 
 - **VSync is off by default**, so the frame rate is not capped at the monitor's refresh
   rate. Menu: VSync on/off, FPS limit (60 / 120 / 144 / 165 / 240 / unlimited), shadow
   quality (Off / Low / High), render scale. Settings are saved to `user://settings.cfg`.
+- **Graphics presets** (menu, or `-- --graphics=0`): Light, Balanced, High. The first start picks
+  Light unless the PC has a separate graphics card. Light draws at 70% resolution with
+  fewer trees, half the clouds, simple shadows and no multisampling.
 - **FPS counter** in the top-left corner (F2), green at 115+ FPS. F3 shows draw calls,
   triangles and VRAM.
 - Static parts are merged at load (`static_merge.gd`): the carrier went from 290 nodes to 32,
-  the plane from 112 to 57, the airfield from about 60 to 9. Trees are split into 1 km
+  the plane from 112 to 57, the airfield from about 60 to 9. Trees are split into 500 m
   chunks so off-screen and far chunks are culled. The gauges draw their dials once and
   redraw only the needles. Birds and fish write their MultiMesh buffers in one go and
   skip anything far from the camera.

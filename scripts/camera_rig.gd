@@ -12,6 +12,7 @@ const MODE_NAMES := ["Chase view", "Cockpit view", "Orbit view"]
 
 var target: Node3D   ## aircraft.gd
 var model            ## aircraft_model.gd (to hide the pilot in cockpit view)
+var input            ## player_input.gd (mouse steering)
 var mode := Mode.CHASE
 
 var look_yaw := 0.0      ## degrees, + = look right
@@ -25,6 +26,7 @@ var _dragging := false
 var _release_time := 0.0
 var _frame := Basis()
 const SENSITIVITY := 0.22
+const STEER_SENSITIVITY := 0.07   ## degrees the aim point moves per pixel of mouse movement
 
 
 func _ready() -> void:
@@ -58,7 +60,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_dragging = mb.pressed
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mb.pressed else Input.MOUSE_MODE_VISIBLE
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mb.pressed or Settings.mouse_steer else Input.MOUSE_MODE_VISIBLE
 			if not mb.pressed:
 				_release_time = 0.0
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -72,8 +74,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		look_yaw = wrapf(look_yaw + mm.relative.x * SENSITIVITY, -180.0, 180.0)
 		look_pitch = clampf(look_pitch - mm.relative.y * SENSITIVITY, -80.0, 85.0)
+	elif event is InputEventMouseMotion and _steering():
+		var sm := event as InputEventMouseMotion
+		input.aim.move(sm.relative.x * STEER_SENSITIVITY, -sm.relative.y * STEER_SENSITIVITY)
 	elif event.is_action_pressed("camera_next"):
 		cycle_mode()
+
+
+func _steering() -> bool:
+	return input != null and mode != Mode.ORBIT and input.mouse_steering()
 
 
 func _zoom(dir: float) -> void:
@@ -112,7 +121,11 @@ func _process(delta: float) -> void:
 
 	match mode:
 		Mode.CHASE:
-			_frame = _frame.slerp(_chase_frame(t.basis), 1.0 - exp(-5.0 * delta)).orthonormalized()
+			if _steering() and not target.crashed_flag:
+				# Look along the aim point, so the plane is seen turning toward it.
+				_frame = _frame.slerp(Basis.looking_at(input.aim.direction(), Vector3.UP), 1.0 - exp(-12.0 * delta)).orthonormalized()
+			else:
+				_frame = _frame.slerp(_chase_frame(t.basis), 1.0 - exp(-5.0 * delta)).orthonormalized()
 			var look := _frame * Basis(Vector3.UP, deg_to_rad(-look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch - 8.0))
 			var cam_pos := pos + look * Vector3(0, 0, chase_distance) + _frame.y * 1.2
 			global_transform = Transform3D(Basis.looking_at(pos + _frame.y * 1.0 - cam_pos, _frame.y), cam_pos)
